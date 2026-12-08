@@ -2,7 +2,7 @@
 - See [specification](specification.md)
 - See [backend](backend/README.md) for setup, configuration and running the backend
 - See [frontend](frontend/README.md) for setup, configuration and running the frontend
-- See [GH repo](https://github.com/CoderTobi/Studium_MSC_Prk_A2)
+- See [GH repo](https://github.com/CoderTobi/Studium_MSC_Prk_A3)
 ## Deployment with Docker Compose
 - Ollama runs on the host OS, not in Docker
     - Pull the model: `ollama pull <model>`
@@ -23,7 +23,7 @@
         - The Setting is called `Enable integration with additional distros`
         - There select your distro
 - Install git if needed `sudo apt install git`
-- Clone the repository in WSL `git clone https://github.com/CoderTobi/Studium_MSC_Prk_A2.git`
+- Clone the repository in WSL `git clone https://github.com/CoderTobi/Studium_MSC_Prk_A3.git`
 - Switch to the folder `cd Studium_MSC_Prk_A2`
 - Install wget if needed `sudo apt install wget`
 - Open VS Code `code .`
