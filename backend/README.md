@@ -94,9 +94,16 @@ revoked token stays valid until it expires (at most one hour).
 ## Tests and linting
 
 ```bash
-uv run pytest
+uv run pytest --cov                                    # fails below 80 % coverage
 uv run ruff check . && uv run ruff format --check .
+uvx --from "bandit[toml]" bandit -c pyproject.toml -r src
 ```
+
+The same checks run in the GitHub Actions pipeline
+([`.github/workflows/backend.yml`](../.github/workflows/backend.yml)) on every PR into
+`develop`/`main` and on pushes to the Git Flow branches: linting and formatting, unit
+tests with coverage (test report as check run, coverage in the job summary) and a security
+check (Bandit, gitleaks, pip-audit).
 
 The API tests use an in-memory repository. The Firestore integration tests in
 `tests/test_firestore_repository.py` only run when `FIRESTORE_EMULATOR_HOST` points to a
