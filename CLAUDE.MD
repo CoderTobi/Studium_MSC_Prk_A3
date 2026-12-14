@@ -1,0 +1,2 @@
+- The specification of the actual app: @specification.md
+- The specification of the actual app: @pipeline-specification.md
