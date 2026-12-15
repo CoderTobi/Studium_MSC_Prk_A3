@@ -142,7 +142,10 @@ def fetch_firebase_certs() -> tuple[dict[str, str], int]:
     Uses only the standard library. Raises on network, HTTP or format errors.
     """
     request = urllib.request.Request(FIREBASE_CERTS_URL, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=_CERTS_FETCH_TIMEOUT_SECONDS) as response:
+    # The URL is a fixed https:// constant, so no file:/ or custom schemes are possible.
+    with urllib.request.urlopen(  # nosec B310
+        request, timeout=_CERTS_FETCH_TIMEOUT_SECONDS
+    ) as response:
         body = response.read(_CERTS_MAX_BYTES + 1)
         cache_control = response.headers.get("Cache-Control", "")
     if len(body) > _CERTS_MAX_BYTES:

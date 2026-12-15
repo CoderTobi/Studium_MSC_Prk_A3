@@ -1,0 +1,148 @@
+# CI/CD pipeline of the backend, see pipeline-specification.md.
+#
+# Git Flow: feature branches are merged into `develop` via pull requests, releases
+# and hotfixes go into `main`. The pipeline runs on every PR into these branches and
+# on every push to the long-lived branches.
+
+name: Backend
+
+on:
+  push:
+    branches: [main, develop, "release/**", "hotfix/**"]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+# A newer push to the same branch/PR cancels the run that is still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege by default, jobs ask for more when they need it.
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON: "3.13" # same as the Docker image
+  UV_LOCKED: "1" # fail if uv.lock is out of date with pyproject.toml
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  lint:
+    name: Linting and formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Lint (ruff check)
+        run: uv run ruff check --output-format=github .
+
+      - name: Check formatting (ruff format)
+        run: uv run ruff format --check --diff .
+
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: write # test report as a check run
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install dependencies
+        run: uv sync
+
+      # The 80 % threshold is `fail_under` in pyproject.toml, so it is the same locally.
+      - name: Run tests with coverage
+        run: >
+          uv run pytest
+          --junitxml=reports/junit.xml
+          --cov
+          --cov-report=term
+          --cov-report=xml:reports/coverage.xml
+
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## Coverage"
+            uv run coverage report --format=markdown --no-skip-covered
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Test report
+        if: ${{ !cancelled() }}
+        uses: dorny/test-reporter@v3
+        with:
+          name: Backend unit tests
+          path: backend/reports/junit.xml
+          reporter: java-junit
+          fail-on-error: false # the pytest step already fails the job
+
+      - name: Upload test and coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-test-reports
+          path: backend/reports/
+          retention-days: 30
+
+  security:
+    name: Security check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write # gitleaks comments on the PR line that leaks a secret
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # gitleaks scans the commits, not only the current tree
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      # Static code analysis. Findings that are false positives are marked inline (# nosec).
+      - name: Static code analysis (Bandit)
+        if: ${{ !cancelled() }}
+        run: uvx bandit -r src
+
+      # Secret scanning over the git history (free for personal accounts; an
+      # organization would need GITLEAKS_LICENSE from the secret store).
+      - name: Secret scanning (gitleaks)
+        if: ${{ !cancelled() }}
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Known vulnerabilities in the locked runtime dependencies (what ships in the image).
+      - name: Dependency vulnerability check (pip-audit)
+        if: ${{ !cancelled() }}
+        run: |
+          uv export --no-dev --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt"

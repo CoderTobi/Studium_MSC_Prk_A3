@@ -41,7 +41,8 @@
         "bradlc.vscode-tailwindcss",
         "esbenp.prettier-vscode",
         "42crunch.vscode-openapi",
-        "anthropic.claude-code"
+        "anthropic.claude-code",
+        "github.vscode-github-actions"
       ],
       "settings": {
         "python.defaultInterpreterPath": "${containerWorkspaceFolder}/backend/.venv/bin/python",

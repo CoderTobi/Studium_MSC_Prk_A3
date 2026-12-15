@@ -174,8 +174,7 @@ _HTTP_STATUS_TO_CODE: Mapping[int, ErrorCode] = {
 }
 
 
-async def _handle_api_error(_: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, ApiError)
+async def _handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
     return error_response(
         exc.code,
         exc.message,
@@ -185,8 +184,7 @@ async def _handle_api_error(_: Request, exc: Exception) -> JSONResponse:
     )
 
 
-async def _handle_validation_error(_: Request, exc: Exception) -> JSONResponse:
-    assert isinstance(exc, RequestValidationError)
+async def _handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
     return error_response(ErrorCode.VALIDATION_ERROR, details=field_errors(exc.errors()))
 
 
@@ -214,9 +212,8 @@ class RouteMethodIndex:
         return ", ".join(sorted(methods))
 
 
-async def _handle_http_exception(request: Request, exc: Exception) -> JSONResponse:
+async def _handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     """Framework-level errors such as unknown routes (404) or wrong methods (405)."""
-    assert isinstance(exc, StarletteHTTPException)
     code = _HTTP_STATUS_TO_CODE.get(exc.status_code, ErrorCode.INTERNAL_ERROR)
     headers = {}
     if code is ErrorCode.METHOD_NOT_ALLOWED:
@@ -230,7 +227,11 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     Unexpected exceptions are not handled here but in ``ErrorGuardMiddleware``, so that
     the resulting 500 response still passes through the CORS and request ID middleware.
+
+    ``app.exception_handler`` instead of ``app.add_exception_handler``: the latter is typed
+    for handlers that take any ``Exception``, which would need an ``isinstance`` check (or
+    ``assert``) in every handler. Starlette only calls a handler for its exception class.
     """
-    app.add_exception_handler(ApiError, _handle_api_error)
-    app.add_exception_handler(RequestValidationError, _handle_validation_error)
-    app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
+    app.exception_handler(ApiError)(_handle_api_error)
+    app.exception_handler(RequestValidationError)(_handle_validation_error)
+    app.exception_handler(StarletteHTTPException)(_handle_http_exception)

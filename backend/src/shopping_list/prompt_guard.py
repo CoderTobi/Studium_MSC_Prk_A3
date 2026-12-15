@@ -30,7 +30,7 @@ logger = get_logger("prompt_guard")
 MAX_PROMPT_LINES = 10
 
 # Bidirectional overrides can make text render differently from what the model reads.
-_BIDI_CONTROLS = frozenset("‪‫‬‭‮⁦⁧⁨⁩")
+_BIDI_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 # Text that is used in the model input to delimit the user prompt (see ``ollama.py``).
 PROMPT_DELIMITER_TAG = "meal_request"
