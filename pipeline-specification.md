@@ -31,6 +31,6 @@
 ### Regression test
 - in `/test` we have a test script that evaluates the quality of the AI responses
 - The script should be run in this job to track the quality over time
-- This job should triggered manually
+- This job should be triggered manually
 - Note: Since we won't actually deploy the backend with Ollama in the Cloud, we can not really do this..
     - Implement this as sort of "dry run" like `Deployment`
