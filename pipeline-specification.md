@@ -3,6 +3,9 @@
 - Screts must be stored in the Secret-Store of GitHub
 - We will be using Git Flow, not Trunk-based Development
     - We will be using Feature Branches and PRs
+    - We do not plan to fully/correctly use Git Flow
+    - We won't have release or hotfix branches
+    - A release is a commit on main branch that has a tag
 - Only for the backend, not the frontend
 ## Jobs
 ### Linting and formatting
