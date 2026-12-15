@@ -96,7 +96,7 @@ revoked token stays valid until it expires (at most one hour).
 ```bash
 uv run pytest --cov                                    # fails below 80 % coverage
 uv run ruff check . && uv run ruff format --check .
-uvx --from "bandit[toml]" bandit -c pyproject.toml -r src
+uvx bandit -r src
 ```
 
 The same checks run in the GitHub Actions pipeline

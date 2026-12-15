@@ -127,10 +127,10 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      # Static code analysis. Config (skipped rules) is [tool.bandit] in pyproject.toml.
+      # Static code analysis. Findings that are false positives are marked inline (# nosec).
       - name: Static code analysis (Bandit)
         if: ${{ !cancelled() }}
-        run: uvx --from "bandit[toml]" bandit -c pyproject.toml -r src
+        run: uvx bandit -r src
 
       # Secret scanning over the git history (free for personal accounts; an
       # organization would need GITLEAKS_LICENSE from the secret store).
