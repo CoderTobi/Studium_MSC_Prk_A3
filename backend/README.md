@@ -101,9 +101,20 @@ uvx bandit -r src
 
 The same checks run in the GitHub Actions pipeline
 ([`.github/workflows/backend.yml`](../.github/workflows/backend.yml)) on every PR into
-`develop`/`main` and on pushes to the Git Flow branches: linting and formatting, unit
+`develop`/`main`, on pushes to them and on release tags (`v1.2.3` on `main`): linting and formatting, unit
 tests with coverage (test report as check run, coverage in the job summary) and a security
-check (Bandit, gitleaks, pip-audit).
+check (Bandit, gitleaks, pip-audit). If all of them pass, the **build** job builds the
+Docker image and smoke-tests it (`/health` answers, requests without token get 401). On
+pushes to `develop`/`main` and on release tags (not on PRs) it is published to GHCR as
+`ghcr.io/codertobi/shopping-list-backend`, tagged with the branch name and `sha-<commit>`.
+A release tag `v1.2.3` also gives `1.2.3`, `1.2`, `1` and `latest`. The tag must point to
+a commit on `main`, otherwise the build fails.
+
+```bash
+git tag v1.0.0 && git push origin v1.0.0                  # release the current main
+docker pull ghcr.io/codertobi/shopping-list-backend:latest   # newest release
+docker pull ghcr.io/codertobi/shopping-list-backend:develop  # current develop
+```
 
 The API tests use an in-memory repository. The Firestore integration tests in
 `tests/test_firestore_repository.py` only run when `FIRESTORE_EMULATOR_HOST` points to a

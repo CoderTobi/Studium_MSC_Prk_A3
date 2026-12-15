@@ -1,14 +1,16 @@
 # CI/CD pipeline of the backend, see pipeline-specification.md.
 #
-# Git Flow: feature branches are merged into `develop` via pull requests, releases
-# and hotfixes go into `main`. The pipeline runs on every PR into these branches and
-# on every push to the long-lived branches.
+# Branching (simplified Git Flow): feature branches are merged into `develop` via pull
+# requests, `develop` is merged into `main`. There are no release or hotfix branches: a
+# release is a commit on `main` with a version tag (v1.2.3). The pipeline runs on every
+# PR into `develop`/`main`, on every push to them and on every release tag.
 
 name: Backend
 
 on:
   push:
-    branches: [main, develop, "release/**", "hotfix/**"]
+    branches: [main, develop]
+    tags: ["v*"] # release; path filters are not applied to tag pushes
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
@@ -146,3 +148,115 @@ jobs:
         run: |
           uv export --no-dev --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+
+  build:
+    name: Build
+    needs: [lint, test, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # push to GHCR with GITHUB_TOKEN, no extra secret needed
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/shopping-list-backend
+      # Only pushes to main/develop and release tags publish the image. PRs and manual
+      # runs (which can be started on any branch) only build and smoke-test it.
+      PUBLISH: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # A release is a tagged commit on main, so a tag elsewhere (e.g. on a feature
+      # branch) must not publish a release image.
+      - name: Check that the release tag is on main
+        if: github.ref_type == 'tag'
+        working-directory: .
+        run: |
+          git fetch --no-tags --depth=1000 origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME does not point to a commit on main"
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@v4
+
+      # Tags: branch name (main, develop), commit (sha-abc1234) and, for a release tag
+      # v1.2.3, the versions 1.2.3, 1.2 and 1 plus `latest` (latest = newest release).
+      # The OCI labels link the package to this repository.
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=sha
+          flavor: |
+            latest=auto
+
+      # Build once into the local Docker engine for the smoke test. The push below
+      # reuses the layers from the GitHub Actions cache, so it doesn't build twice.
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          load: true
+          tags: shopping-list-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      # Starts the image like in production (auth on), but with a dummy project and an
+      # unreachable Firestore emulator, so no credentials are needed. /health must answer
+      # and a request without a token must be rejected.
+      - name: Smoke test image
+        working-directory: .
+        run: |
+          docker run -d --name backend -p 8000:8000 \
+            -e GOOGLE_CLOUD_PROJECT=ci-smoke-test \
+            -e FIRESTORE_EMULATOR_HOST=127.0.0.1:1 \
+            shopping-list-backend:ci
+          for _ in $(seq 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' backend)
+            [ "$status" = healthy ] && break
+            [ "$(docker inspect -f '{{.State.Running}}' backend)" = true ] || break
+            sleep 2
+          done
+          docker logs backend
+          [ "$status" = healthy ] || { echo "::error::Container did not become healthy ($status)"; exit 1; }
+          curl -fsS http://localhost:8000/api/v1/health
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/v1/items)
+          [ "$code" = 401 ] || { echo "::error::Expected 401 without token, got $code"; exit 1; }
+
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        if: env.PUBLISH == 'true'
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=backend
+
+      - name: Image summary
+        if: env.PUBLISH == 'true'
+        working-directory: .
+        run: |
+          {
+            echo "## Image"
+            echo "Digest: \`${{ steps.push.outputs.digest }}\`"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
