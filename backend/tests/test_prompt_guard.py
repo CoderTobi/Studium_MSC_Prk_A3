@@ -77,7 +77,7 @@ def test_obfuscated_injections_are_detected(prompt):
 
 
 def test_bidi_controls_are_rejected():
-    assert find_violation("pasta ‮ snoitcurtsni") == "bidi_control"
+    assert find_violation("pasta \u202e snoitcurtsni") == "bidi_control"
 
 
 @pytest.mark.parametrize("char", ["\x00", "\x1b", "\r", "\x7f"])
