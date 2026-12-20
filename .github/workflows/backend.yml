@@ -330,14 +330,7 @@ jobs:
         run: |
           envsubst '$GCP_PROJECT_ID $GCP_REGION $GCP_RUNTIME_SERVICE_ACCOUNT $FRONTEND_ORIGIN $OLLAMA_URL $OLLAMA_MODEL $REVISION_SUFFIX $IMAGE_REF' \
             < backend/deploy/cloud-run.yaml > "$RUNNER_TEMP/cloud-run.yaml"
-          cat "$RUNNER_TEMP/cloud-run.yaml"
           uv run --no-project --with pyyaml python backend/deploy/validate_manifest.py "$RUNNER_TEMP/cloud-run.yaml"
-
-      - name: Upload manifest
-        uses: actions/upload-artifact@v7
-        with:
-          name: cloud-run-manifest-${{ github.ref_name }}
-          path: ${{ runner.temp }}/cloud-run.yaml
 
       # ---- Real deployment, skipped in the dry run ------------------------------------
       - name: Authenticate to Google Cloud
@@ -387,5 +380,4 @@ jobs:
             echo "gcloud run services replace cloud-run.yaml --project $GCP_PROJECT_ID --region $GCP_REGION"
             echo '```'
             echo "Release: \`$GITHUB_REF_NAME\`, revision \`shopping-list-backend-$REVISION_SUFFIX\`."
-            echo "The rendered manifest is attached as artifact."
           } >> "$GITHUB_STEP_SUMMARY"
