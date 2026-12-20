@@ -1,14 +1,16 @@
 # CI/CD pipeline of the backend, see pipeline-specification.md.
 #
-# Git Flow: feature branches are merged into `develop` via pull requests, releases
-# and hotfixes go into `main`. The pipeline runs on every PR into these branches and
-# on every push to the long-lived branches.
+# Branching (simplified Git Flow): feature branches are merged into `develop` via pull
+# requests, `develop` is merged into `main`. There are no release or hotfix branches: a
+# release is a commit on `main` with a version tag (v1.2.3). The pipeline runs on every
+# PR into `develop`/`main`, on every push to them and on every release tag.
 
 name: Backend
 
 on:
   push:
-    branches: [main, develop, "release/**", "hotfix/**"]
+    branches: [main, develop]
+    tags: ["v*"] # release; path filters are not applied to tag pushes
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
@@ -31,6 +33,7 @@ permissions:
 env:
   UV_PYTHON: "3.13" # same as the Docker image
   UV_LOCKED: "1" # fail if uv.lock is out of date with pyproject.toml
+  IMAGE: ghcr.io/${{ github.repository_owner }}/shopping-list-backend
 
 defaults:
   run:
@@ -146,3 +149,235 @@ jobs:
         run: |
           uv export --no-dev --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+
+  build:
+    name: Build
+    needs: [lint, test, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # push to GHCR with GITHUB_TOKEN, no extra secret needed
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      # Only pushes to main/develop and release tags publish the image. PRs and manual
+      # runs (which can be started on any branch) only build and smoke-test it.
+      PUBLISH: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # A release is a tagged commit on main, so a tag elsewhere (e.g. on a feature
+      # branch) must not publish a release image.
+      - name: Check that the release tag is on main
+        if: github.ref_type == 'tag'
+        working-directory: .
+        run: |
+          git fetch --no-tags --depth=1000 origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME does not point to a commit on main"
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@v4
+
+      # Tags: branch name (main, develop), commit (sha-abc1234) and, for a release tag
+      # v1.2.3, the versions 1.2.3, 1.2 and 1 plus `latest` (latest = newest release).
+      # The OCI labels link the package to this repository.
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=sha
+          flavor: |
+            latest=auto
+
+      # Build once into the local Docker engine for the smoke test. The push below
+      # reuses the layers from the GitHub Actions cache, so it doesn't build twice.
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          load: true
+          tags: shopping-list-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      # Starts the image like in production (auth on), but with a dummy project and an
+      # unreachable Firestore emulator, so no credentials are needed. /health must answer
+      # and a request without a token must be rejected.
+      - name: Smoke test image
+        working-directory: .
+        run: |
+          docker run -d --name backend -p 8000:8000 \
+            -e GOOGLE_CLOUD_PROJECT=ci-smoke-test \
+            -e FIRESTORE_EMULATOR_HOST=127.0.0.1:1 \
+            shopping-list-backend:ci
+          for _ in $(seq 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' backend)
+            [ "$status" = healthy ] && break
+            [ "$(docker inspect -f '{{.State.Running}}' backend)" = true ] || break
+            sleep 2
+          done
+          docker logs backend
+          [ "$status" = healthy ] || { echo "::error::Container did not become healthy ($status)"; exit 1; }
+          curl -fsS http://localhost:8000/api/v1/health
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/v1/items)
+          [ "$code" = 401 ] || { echo "::error::Expected 401 without token, got $code"; exit 1; }
+
+      - name: Log in to GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        if: env.PUBLISH == 'true'
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=backend
+
+      - name: Image summary
+        if: env.PUBLISH == 'true'
+        working-directory: .
+        run: |
+          {
+            echo "## Image"
+            echo "Digest: \`${{ steps.push.outputs.digest }}\`"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Continuous Delivery to Cloud Run, only for releases (tag v1.2.3 on main) and only
+  # after manual approval: the `production` environment has required reviewers.
+  #
+  # Dry run: Ollama needs a GPU, which we don't pay for, so nothing is deployed. The job
+  # does everything up to the point where the cloud would change (check the image, render
+  # and validate the manifest, show the plan). The steps that would deploy are there but
+  # skipped while DRY_RUN is true; set the repository variable DEPLOY_DRY_RUN=false plus
+  # the GCP_* variables and secrets to deploy for real.
+  deploy:
+    name: Deployment (production)
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false # never stop a deployment halfway
+    permissions:
+      contents: read
+      packages: read # check the image in GHCR
+      id-token: write # Workload Identity Federation to Google Cloud, no key secret
+    env:
+      DRY_RUN: ${{ vars.DEPLOY_DRY_RUN || 'true' }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+      # Not secret, so repository variables. The defaults are only for the dry run.
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || 'shopping-list-demo' }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'europe-west3' }}
+      GCP_ARTIFACT_REPO: ${{ vars.GCP_ARTIFACT_REPO || 'backend' }}
+      GCP_RUNTIME_SERVICE_ACCOUNT: ${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT || 'shopping-list-backend@shopping-list-demo.iam.gserviceaccount.com' }}
+      FRONTEND_ORIGIN: ${{ vars.FRONTEND_ORIGIN || 'https://shopping-list.example.com' }}
+      OLLAMA_URL: ${{ vars.OLLAMA_URL || 'http://ollama.internal:11434' }}
+      OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL || 'llama3.2' }}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v7
+
+      # Cloud Run can't pull from GHCR, so a real deployment copies the image by digest
+      # into Artifact Registry first. Same digest = exactly the image that was tested.
+      - name: Image references
+        run: |
+          [[ "$DIGEST" == sha256:* ]] || { echo "::error::No image digest from the build job"; exit 1; }
+          suffix=$(echo "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-')
+          {
+            echo "SOURCE_IMAGE=${IMAGE,,}@$DIGEST"
+            echo "IMAGE_REF=$GCP_REGION-docker.pkg.dev/$GCP_PROJECT_ID/$GCP_ARTIFACT_REPO/shopping-list-backend@$DIGEST"
+            echo "REVISION_SUFFIX=$suffix"
+          } >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check that the image exists
+        run: docker buildx imagetools inspect "$SOURCE_IMAGE"
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Render and validate the Cloud Run manifest
+        run: |
+          envsubst '$GCP_PROJECT_ID $GCP_REGION $GCP_RUNTIME_SERVICE_ACCOUNT $FRONTEND_ORIGIN $OLLAMA_URL $OLLAMA_MODEL $REVISION_SUFFIX $IMAGE_REF' \
+            < backend/deploy/cloud-run.yaml > "$RUNNER_TEMP/cloud-run.yaml"
+          uv run --no-project --with pyyaml python backend/deploy/validate_manifest.py "$RUNNER_TEMP/cloud-run.yaml"
+
+      # ---- Real deployment, skipped in the dry run ------------------------------------
+      - name: Authenticate to Google Cloud
+        if: env.DRY_RUN != 'true'
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: env.DRY_RUN != 'true'
+        uses: google-github-actions/setup-gcloud@v3
+
+      # Copies the image registry to registry without pulling it. The tag is only needed as
+      # a push target; the deployment refers to the digest, which the copy must keep, so
+      # the inspect fails if that digest is not in Artifact Registry afterwards.
+      - name: Copy image to Artifact Registry
+        if: env.DRY_RUN != 'true'
+        run: |
+          gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
+          docker buildx imagetools create --tag "${IMAGE_REF%@*}:$REVISION_SUFFIX" "$SOURCE_IMAGE"
+          docker buildx imagetools inspect "$IMAGE_REF"
+
+      - name: Deploy to Cloud Run
+        if: env.DRY_RUN != 'true'
+        run: |
+          gcloud run services replace "$RUNNER_TEMP/cloud-run.yaml" \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION"
+          url=$(gcloud run services describe shopping-list-backend \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION" --format 'value(status.url)')
+          curl -fsS --retry 5 --retry-all-errors "$url/api/v1/health"
+      # ----------------------------------------------------------------------------------
+
+      - name: Deployment summary
+        if: always()
+        run: |
+          {
+            if [ "$DRY_RUN" = true ]; then
+              echo "## Deployment to production: DRY RUN"
+              echo "Nothing was deployed. With \`DEPLOY_DRY_RUN=false\` this job would run:"
+            else
+              echo "## Deployment to production"
+            fi
+            echo '```bash'
+            echo "docker buildx imagetools create --tag ${IMAGE_REF%@*}:$REVISION_SUFFIX \\"
+            echo "  $SOURCE_IMAGE"
+            echo "gcloud run services replace cloud-run.yaml --project $GCP_PROJECT_ID --region $GCP_REGION"
+            echo '```'
+            echo "Release: \`$GITHUB_REF_NAME\`, revision \`shopping-list-backend-$REVISION_SUFFIX\`."
+          } >> "$GITHUB_STEP_SUMMARY"
