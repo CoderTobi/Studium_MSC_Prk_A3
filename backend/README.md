@@ -104,8 +104,14 @@ The same checks run in the GitHub Actions pipeline
 `develop`/`main`, on pushes to them and on release tags (`v1.2.3` on `main`): linting and formatting, unit
 tests with coverage (test report as check run, coverage in the job summary) and a security
 check (Bandit, gitleaks, pip-audit). If all of them pass, the **build** job builds the
-Docker image and smoke-tests it (`/health` answers, requests without token get 401). On
-pushes to `develop`/`main` and on release tags (not on PRs) it is published to GHCR as
+Docker image and smoke-tests it (`/health` answers, requests without token get 401). 
+
+The API tests use an in-memory repository. The Firestore integration tests in
+`tests/test_firestore_repository.py` only run when `FIRESTORE_EMULATOR_HOST` points to a
+running Firestore emulator; otherwise they are skipped.
+
+## Release
+On pushes to `develop`/`main` and on release tags (not on PRs) it is published to GHCR as
 `ghcr.io/codertobi/shopping-list-backend`, tagged with the branch name and `sha-<commit>`.
 A release tag `v1.2.3` also gives `1.2.3`, `1.2`, `1` and `latest`. The tag must point to
 a commit on `main`, otherwise the build fails.
@@ -116,9 +122,23 @@ docker pull ghcr.io/codertobi/shopping-list-backend:latest   # newest release
 docker pull ghcr.io/codertobi/shopping-list-backend:develop  # current develop
 ```
 
-The API tests use an in-memory repository. The Firestore integration tests in
-`tests/test_firestore_repository.py` only run when `FIRESTORE_EMULATOR_HOST` points to a
-running Firestore emulator; otherwise they are skipped.
+### Deployment Job
+A release tag then triggers the **deployment** job to Cloud Run (service definition in
+[`deploy/cloud-run.yaml`](deploy/cloud-run.yaml)). It waits for manual approval in the
+`production` environment. Since we run no Ollama in the cloud, it is a **dry run**: it
+checks the image, renders and validates the manifest (`deploy/validate_manifest.py`) and
+writes the commands it would run to the job summary. Setting the repository variable
+`DEPLOY_DRY_RUN=false` (plus the `GCP_*` variables and the secrets
+`GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`) would deploy for real.
+
+## Regression Test
+The **regression test** of the AI answers is a separate workflow
+([`.github/workflows/backend-regression.yml`](../.github/workflows/backend-regression.yml)),
+started manually under *Actions → Backend regression test → Run workflow* with an image
+tag. It runs `test/eval_recommendations.py` against that image and keeps the report and
+the raw results (90 days). Also a dry run: the backend talks to `test/fake_ollama.py`,
+which returns canned answers, so only the injection cases measure something real.
+
 
 ## Docker
 
