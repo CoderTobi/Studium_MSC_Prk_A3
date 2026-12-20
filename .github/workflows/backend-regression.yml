@@ -1,0 +1,115 @@
+# Regression test of the AI recommendations, see pipeline-specification.md.
+#
+# Started manually (Actions -> Backend regression test -> Run workflow). Runs
+# test/eval_recommendations.py against a published backend image and keeps the results
+# as artifact and job summary, so the quality can be compared over time.
+#
+# Dry run: the backend isn't deployed with a real Ollama (no GPU), so the image runs in
+# the runner against test/fake_ollama.py, which returns canned answers. The numbers
+# therefore don't measure the model. What is real: the backend image, its prompt check
+# (the injection cases), response parsing, error codes and the whole job wiring. For a
+# real measurement, point OLLAMA_URL at a real Ollama instead of the fake.
+
+name: Backend regression test
+
+on:
+  workflow_dispatch:
+    inputs:
+      image-tag:
+        description: "Backend image tag in GHCR (develop, main, latest, 1.2.3, sha-abc1234)"
+        default: develop
+        type: string
+      runs:
+        description: "Runs per test case"
+        default: 3
+        type: number
+
+permissions:
+  contents: read
+  packages: read # pull the backend image from GHCR
+
+jobs:
+  regression:
+    name: Regression test (dry run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/shopping-list-backend:${{ inputs.image-tag }}
+      RUNS: ${{ inputs.runs }}
+      UV_PYTHON: "3.13"
+      UV_LOCKED: "1"
+    defaults:
+      run:
+        working-directory: test
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: test/uv.lock
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start fake Ollama
+        run: |
+          nohup uv run fake_ollama.py --port 11434 > "$RUNNER_TEMP/fake-ollama.log" 2>&1 &
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:11434/
+
+      # Like the smoke test of the build job, but in debug auth mode (the eval script
+      # sends no tokens) and with high rate limits, so the run isn't slowed down by them.
+      - name: Start backend
+        run: |
+          docker run -d --name backend -p 8000:8000 \
+            --add-host=host.docker.internal:host-gateway \
+            -e AUTH_DISABLED=true \
+            -e GOOGLE_CLOUD_PROJECT=ci-regression \
+            -e FIRESTORE_EMULATOR_HOST=127.0.0.1:1 \
+            -e OLLAMA_URL=http://host.docker.internal:11434 \
+            -e RATE_LIMIT_AI_PER_MINUTE=1000 \
+            -e RATE_LIMIT_GENERAL_PER_MINUTE=1000 \
+            "${IMAGE,,}"
+          docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' backend \
+            | xargs -I{} echo "Backend image $IMAGE, commit {}"
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8000/api/v1/health
+
+      - name: Run evaluation
+        run: |
+          set -o pipefail
+          uv run eval_recommendations.py --runs "$RUNS" --json-out results.json | tee report.txt
+
+      - name: Report summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## Regression test (dry run against fake Ollama)"
+            echo "Image \`$IMAGE\`, $RUNS runs per case. The pass rate of the model cases says"
+            echo "nothing about the model; the injection cases test the real prompt check."
+            echo '```'
+            sed -n '/--- Summary ---/,$p' report.txt 2>/dev/null || echo "No report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Logs
+        if: ${{ !cancelled() }}
+        run: |
+          docker logs backend || true
+          cat "$RUNNER_TEMP/fake-ollama.log" || true
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: regression-${{ inputs.image-tag }}-${{ github.run_number }}
+          path: |
+            test/results.json
+            test/report.txt
+          retention-days: 90

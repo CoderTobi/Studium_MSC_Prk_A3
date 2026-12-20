@@ -2,6 +2,7 @@
 - `eval_recommendations.py` reads the cases, sends the requests and handles the rate limit. It waits when `RateLimit-Remaining` reaches 0, and on a `429` it waits for `Retry-After` and retries without counting that as a run.
 - `report.py` matches the ingredients, works out the consistency numbers and prints the report.
 - `pyproject.toml` is the script's own project file. Its only dependency is `pyyaml`; HTTP uses the standard library.
+- `fake_ollama.py` is a fake Ollama server for the regression test in CI (no GPU there). It answers every prompt from `cases.yaml` with its expected ingredients, so a run against it checks the setup, not the model.
 - `uv.lock` was created by uv on the first run. `test/.venv` is already excluded by your `.gitignore`.
 
 **Usage:**
