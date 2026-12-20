@@ -1,13 +1,13 @@
 <mxfile host="65bd71144e">
     <diagram id="pipeline" name="Backend pipelines">
-        <mxGraphModel dx="2045" dy="1369" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="700" math="0" shadow="0">
+        <mxGraphModel dx="1178" dy="789" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="700" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
                 <mxCell id="wf1" parent="1" style="swimlane;html=1;startSize=30;fontStyle=1;fontSize=14;rounded=1;arcSize=4;fillColor=#f8f9fa;strokeColor=#666666;swimlaneFillColor=#ffffff;" value="Backend  (.github/workflows/backend.yml)" vertex="1">
                     <mxGeometry height="300" width="1060" x="20" y="20" as="geometry"/>
                 </mxCell>
-                <mxCell id="trig1" parent="wf1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;align=left;spacingLeft=10;verticalAlign=top;spacingTop=6;fontSize=12;" value="&lt;b&gt;Triggers&lt;/b&gt;&lt;br&gt;• Pull request → develop / main&lt;br&gt;• Push → develop / main&lt;br&gt;• Push tag &lt;i&gt;v*&lt;/i&gt; (release)&lt;br&gt;• Manual run&lt;br&gt;&lt;br&gt;&lt;font color=&#39;#666666&#39;&gt;&lt;i&gt;PR / branch push only if&lt;br&gt;backend/** changed&lt;/i&gt;&lt;/font&gt;" vertex="1">
+                <mxCell id="trig1" parent="wf1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;align=left;spacingLeft=10;verticalAlign=top;spacingTop=6;fontSize=12;" value="&lt;b&gt;Triggers&lt;/b&gt;&lt;br&gt;• Pull request → develop / main&lt;br&gt;• Push → develop / main&lt;br&gt;• Push tag &lt;i&gt;v*&lt;/i&gt; (release)&lt;br&gt;• Manual run&lt;br&gt;&lt;br&gt;&lt;font color=&quot;#666666&quot;&gt;&lt;i&gt;Branch push only if&lt;br&gt;backend changed&lt;/i&gt;&lt;/font&gt;" vertex="1">
                     <mxGeometry height="210" width="210" x="20" y="55" as="geometry"/>
                 </mxCell>
                 <mxCell id="lint" parent="wf1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="&lt;b&gt;Linting &amp;amp; formatting&lt;/b&gt;&lt;br&gt;&lt;font style=&#39;font-size:11px&#39;&gt;ruff check · ruff format&lt;/font&gt;" vertex="1">
