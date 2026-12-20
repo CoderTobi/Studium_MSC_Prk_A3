@@ -344,15 +344,15 @@ jobs:
         if: env.DRY_RUN != 'true'
         uses: google-github-actions/setup-gcloud@v3
 
-      - name: Set up crane
-        if: env.DRY_RUN != 'true'
-        uses: imjasonh/setup-crane@v0.7
-
+      # Copies the image registry to registry without pulling it. The tag is only needed as
+      # a push target; the deployment refers to the digest, which the copy must keep, so
+      # the inspect fails if that digest is not in Artifact Registry afterwards.
       - name: Copy image to Artifact Registry
         if: env.DRY_RUN != 'true'
         run: |
           gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
-          crane copy "$SOURCE_IMAGE" "$IMAGE_REF"
+          docker buildx imagetools create --tag "${IMAGE_REF%@*}:$REVISION_SUFFIX" "$SOURCE_IMAGE"
+          docker buildx imagetools inspect "$IMAGE_REF"
 
       - name: Deploy to Cloud Run
         if: env.DRY_RUN != 'true'
@@ -375,8 +375,8 @@ jobs:
               echo "## Deployment to production"
             fi
             echo '```bash'
-            echo "crane copy $SOURCE_IMAGE \\"
-            echo "  $IMAGE_REF"
+            echo "docker buildx imagetools create --tag ${IMAGE_REF%@*}:$REVISION_SUFFIX \\"
+            echo "  $SOURCE_IMAGE"
             echo "gcloud run services replace cloud-run.yaml --project $GCP_PROJECT_ID --region $GCP_REGION"
             echo '```'
             echo "Release: \`$GITHUB_REF_NAME\`, revision \`shopping-list-backend-$REVISION_SUFFIX\`."
