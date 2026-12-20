@@ -100,7 +100,9 @@ class RateLimiter:
         return window
 
     def _reset_seconds(self, window: _Window, now: float) -> int:
-        return max(1, math.ceil(window.started_at + self._window - now))
+        # Subtract first: `started_at + window - now` can round up to e.g. 60.000000000007
+        # for large monotonic values, which `ceil` turns into 61.
+        return max(1, math.ceil(self._window - (now - window.started_at)))
 
     def _cleanup(self, now: float) -> None:
         """Drop expired windows once per window length, so memory doesn't grow forever."""
