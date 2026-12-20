@@ -33,6 +33,7 @@ permissions:
 env:
   UV_PYTHON: "3.13" # same as the Docker image
   UV_LOCKED: "1" # fail if uv.lock is out of date with pyproject.toml
+  IMAGE: ghcr.io/${{ github.repository_owner }}/shopping-list-backend
 
 defaults:
   run:
@@ -157,8 +158,9 @@ jobs:
     permissions:
       contents: read
       packages: write # push to GHCR with GITHUB_TOKEN, no extra secret needed
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/shopping-list-backend
       # Only pushes to main/develop and release tags publish the image. PRs and manual
       # runs (which can be started on any branch) only build and smoke-test it.
       PUBLISH: ${{ github.event_name == 'push' }}
@@ -259,4 +261,131 @@ jobs:
             echo '```'
             echo "${{ steps.meta.outputs.tags }}"
             echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Continuous Delivery to Cloud Run, only for releases (tag v1.2.3 on main) and only
+  # after manual approval: the `production` environment has required reviewers.
+  #
+  # Dry run: Ollama needs a GPU, which we don't pay for, so nothing is deployed. The job
+  # does everything up to the point where the cloud would change (check the image, render
+  # and validate the manifest, show the plan). The steps that would deploy are there but
+  # skipped while DRY_RUN is true; set the repository variable DEPLOY_DRY_RUN=false plus
+  # the GCP_* variables and secrets to deploy for real.
+  deploy:
+    name: Deployment (production)
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false # never stop a deployment halfway
+    permissions:
+      contents: read
+      packages: read # check the image in GHCR
+      id-token: write # Workload Identity Federation to Google Cloud, no key secret
+    env:
+      DRY_RUN: ${{ vars.DEPLOY_DRY_RUN || 'true' }}
+      DIGEST: ${{ needs.build.outputs.digest }}
+      # Not secret, so repository variables. The defaults are only for the dry run.
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || 'shopping-list-demo' }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'europe-west3' }}
+      GCP_ARTIFACT_REPO: ${{ vars.GCP_ARTIFACT_REPO || 'backend' }}
+      GCP_RUNTIME_SERVICE_ACCOUNT: ${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT || 'shopping-list-backend@shopping-list-demo.iam.gserviceaccount.com' }}
+      FRONTEND_ORIGIN: ${{ vars.FRONTEND_ORIGIN || 'https://shopping-list.example.com' }}
+      OLLAMA_URL: ${{ vars.OLLAMA_URL || 'http://ollama.internal:11434' }}
+      OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL || 'llama3.2' }}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v7
+
+      # Cloud Run can't pull from GHCR, so a real deployment copies the image by digest
+      # into Artifact Registry first. Same digest = exactly the image that was tested.
+      - name: Image references
+        run: |
+          [[ "$DIGEST" == sha256:* ]] || { echo "::error::No image digest from the build job"; exit 1; }
+          suffix=$(echo "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-')
+          {
+            echo "SOURCE_IMAGE=${IMAGE,,}@$DIGEST"
+            echo "IMAGE_REF=$GCP_REGION-docker.pkg.dev/$GCP_PROJECT_ID/$GCP_ARTIFACT_REPO/shopping-list-backend@$DIGEST"
+            echo "REVISION_SUFFIX=$suffix"
+          } >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check that the image exists
+        run: docker buildx imagetools inspect "$SOURCE_IMAGE"
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Render and validate the Cloud Run manifest
+        run: |
+          envsubst '$GCP_PROJECT_ID $GCP_REGION $GCP_RUNTIME_SERVICE_ACCOUNT $FRONTEND_ORIGIN $OLLAMA_URL $OLLAMA_MODEL $REVISION_SUFFIX $IMAGE_REF' \
+            < backend/deploy/cloud-run.yaml > "$RUNNER_TEMP/cloud-run.yaml"
+          cat "$RUNNER_TEMP/cloud-run.yaml"
+          uv run --no-project --with pyyaml python backend/deploy/validate_manifest.py "$RUNNER_TEMP/cloud-run.yaml"
+
+      - name: Upload manifest
+        uses: actions/upload-artifact@v7
+        with:
+          name: cloud-run-manifest-${{ github.ref_name }}
+          path: ${{ runner.temp }}/cloud-run.yaml
+
+      # ---- Real deployment, skipped in the dry run ------------------------------------
+      - name: Authenticate to Google Cloud
+        if: env.DRY_RUN != 'true'
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: env.DRY_RUN != 'true'
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Set up crane
+        if: env.DRY_RUN != 'true'
+        uses: imjasonh/setup-crane@v0.7
+
+      - name: Copy image to Artifact Registry
+        if: env.DRY_RUN != 'true'
+        run: |
+          gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
+          crane copy "$SOURCE_IMAGE" "$IMAGE_REF"
+
+      - name: Deploy to Cloud Run
+        if: env.DRY_RUN != 'true'
+        run: |
+          gcloud run services replace "$RUNNER_TEMP/cloud-run.yaml" \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION"
+          url=$(gcloud run services describe shopping-list-backend \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION" --format 'value(status.url)')
+          curl -fsS --retry 5 --retry-all-errors "$url/api/v1/health"
+      # ----------------------------------------------------------------------------------
+
+      - name: Deployment summary
+        if: always()
+        run: |
+          {
+            if [ "$DRY_RUN" = true ]; then
+              echo "## Deployment to production: DRY RUN"
+              echo "Nothing was deployed. With \`DEPLOY_DRY_RUN=false\` this job would run:"
+            else
+              echo "## Deployment to production"
+            fi
+            echo '```bash'
+            echo "crane copy $SOURCE_IMAGE \\"
+            echo "  $IMAGE_REF"
+            echo "gcloud run services replace cloud-run.yaml --project $GCP_PROJECT_ID --region $GCP_REGION"
+            echo '```'
+            echo "Release: \`$GITHUB_REF_NAME\`, revision \`shopping-list-backend-$REVISION_SUFFIX\`."
+            echo "The rendered manifest is attached as artifact."
           } >> "$GITHUB_STEP_SUMMARY"
