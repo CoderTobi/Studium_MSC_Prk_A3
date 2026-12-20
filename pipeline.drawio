@@ -1,0 +1,92 @@
+<mxfile host="65bd71144e">
+    <diagram id="pipeline" name="Backend pipelines">
+        <mxGraphModel dx="2045" dy="1369" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="700" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="wf1" parent="1" style="swimlane;html=1;startSize=30;fontStyle=1;fontSize=14;rounded=1;arcSize=4;fillColor=#f8f9fa;strokeColor=#666666;swimlaneFillColor=#ffffff;" value="Backend  (.github/workflows/backend.yml)" vertex="1">
+                    <mxGeometry height="300" width="1060" x="20" y="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="trig1" parent="wf1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;align=left;spacingLeft=10;verticalAlign=top;spacingTop=6;fontSize=12;" value="&lt;b&gt;Triggers&lt;/b&gt;&lt;br&gt;• Pull request → develop / main&lt;br&gt;• Push → develop / main&lt;br&gt;• Push tag &lt;i&gt;v*&lt;/i&gt; (release)&lt;br&gt;• Manual run&lt;br&gt;&lt;br&gt;&lt;font color=&#39;#666666&#39;&gt;&lt;i&gt;PR / branch push only if&lt;br&gt;backend/** changed&lt;/i&gt;&lt;/font&gt;" vertex="1">
+                    <mxGeometry height="210" width="210" x="20" y="55" as="geometry"/>
+                </mxCell>
+                <mxCell id="lint" parent="wf1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="&lt;b&gt;Linting &amp;amp; formatting&lt;/b&gt;&lt;br&gt;&lt;font style=&#39;font-size:11px&#39;&gt;ruff check · ruff format&lt;/font&gt;" vertex="1">
+                    <mxGeometry height="60" width="190" x="300" y="55" as="geometry"/>
+                </mxCell>
+                <mxCell id="test" parent="wf1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="&lt;b&gt;Unit tests&lt;/b&gt;&lt;br&gt;&lt;font style=&#39;font-size:11px&#39;&gt;pytest · coverage ≥ 80 % · test report&lt;/font&gt;" vertex="1">
+                    <mxGeometry height="60" width="190" x="300" y="130" as="geometry"/>
+                </mxCell>
+                <mxCell id="sec" parent="wf1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="&lt;b&gt;Security check&lt;/b&gt;&lt;br&gt;&lt;font style=&#39;font-size:11px&#39;&gt;Bandit · gitleaks · pip-audit&lt;/font&gt;" vertex="1">
+                    <mxGeometry height="60" width="190" x="300" y="205" as="geometry"/>
+                </mxCell>
+                <mxCell id="build" parent="wf1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="&lt;b&gt;Build&lt;/b&gt;&lt;br&gt;&lt;font style=&#39;font-size:11px&#39;&gt;build image · smoke test&lt;br&gt;push to GHCR &lt;i&gt;(push events only)&lt;/i&gt;&lt;/font&gt;" vertex="1">
+                    <mxGeometry height="100" width="200" x="570" y="110" as="geometry"/>
+                </mxCell>
+                <mxCell id="deploy" parent="wf1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=12;" value="&lt;b&gt;Deployment (production)&lt;/b&gt;&lt;br&gt;&lt;font style=&#39;font-size:11px&#39;&gt;manual approval&lt;br&gt;Cloud Run · &lt;b&gt;DRY RUN&lt;/b&gt;&lt;/font&gt;" vertex="1">
+                    <mxGeometry height="100" width="190" x="850" y="110" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_t_lint" edge="1" parent="wf1" source="trig1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" target="lint" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_lint_b" edge="1" parent="wf1" source="lint" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" target="build" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_t_test" edge="1" parent="wf1" source="trig1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" target="test" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_test_b" edge="1" parent="wf1" source="test" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" target="build" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_t_sec" edge="1" parent="wf1" source="trig1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" target="sec" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_sec_b" edge="1" parent="wf1" source="sec" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" target="build" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_b_d" edge="1" parent="wf1" source="build" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" target="deploy" value="only on tag &lt;i&gt;v*&lt;/i&gt;">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="ghcr" parent="1" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;size=12;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;" value="&lt;b&gt;GHCR&lt;/b&gt;&lt;br&gt;&lt;font style=&#39;font-size:11px&#39;&gt;shopping-list-backend&lt;/font&gt;" vertex="1">
+                    <mxGeometry height="75" width="160" x="610" y="350" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_b_g" edge="1" parent="1" source="build" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;" target="ghcr" value="push: develop, main,&lt;br&gt;tag v*">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_g_d" edge="1" parent="1" source="ghcr" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;exitX=1;exitY=0.5;entryX=0.5;entryY=1;" target="deploy" value="image by digest">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="wf2" parent="1" style="swimlane;html=1;startSize=30;fontStyle=1;fontSize=14;rounded=1;arcSize=4;fillColor=#f8f9fa;strokeColor=#666666;swimlaneFillColor=#ffffff;" value="Backend regression test  (.github/workflows/backend-regression.yml)" vertex="1">
+                    <mxGeometry height="160" width="1060" x="20" y="470" as="geometry"/>
+                </mxCell>
+                <mxCell id="trig2" parent="wf2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;align=left;spacingLeft=10;verticalAlign=top;spacingTop=6;fontSize=12;" value="&lt;b&gt;Trigger&lt;/b&gt;&lt;br&gt;• Manual run only&lt;br&gt;&lt;font color=&#39;#666666&#39;&gt;&lt;i&gt;inputs: image-tag, runs&lt;/i&gt;&lt;/font&gt;" vertex="1">
+                    <mxGeometry height="90" width="210" x="20" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="reg" parent="wf2" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" value="&lt;b&gt;Regression test&lt;/b&gt;&lt;br&gt;&lt;font style=&#39;font-size:11px&#39;&gt;backend image vs. fake Ollama&lt;br&gt;eval_recommendations.py · &lt;b&gt;DRY RUN&lt;/b&gt;&lt;/font&gt;" vertex="1">
+                    <mxGeometry height="100" width="200" x="570" y="45" as="geometry"/>
+                </mxCell>
+                <mxCell id="res" parent="wf2" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;size=0.2;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" value="&lt;b&gt;Results&lt;/b&gt;&lt;br&gt;&lt;font style=&#39;font-size:11px&#39;&gt;job summary +&lt;br&gt;artifact (90 days)&lt;/font&gt;" vertex="1">
+                    <mxGeometry height="80" width="190" x="850" y="55" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_t2_r" edge="1" parent="wf2" source="trig2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" target="reg" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_r_res" edge="1" parent="wf2" source="reg" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;" target="res" value="">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="e_g_r" edge="1" parent="1" source="ghcr" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;fontSize=11;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;" target="reg" value="pull image-tag">
+                    <mxGeometry relative="1" x="-0.3778" as="geometry">
+                        <mxPoint as="offset"/>
+                        <Array as="points"/>
+                        <mxPoint x="690" y="430" as="sourcePoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="matrix" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;" value="&lt;b&gt;Which jobs run? (backend.yml)&lt;/b&gt;&lt;br&gt;&lt;br&gt;&lt;table border=&quot;1&quot; cellpadding=&quot;4&quot; style=&quot;border-collapse:collapse;font-size:11px&quot;&gt;&lt;tbody&gt;&lt;tr style=&quot;background: rgb(238, 238, 238);&quot;&gt;&lt;th align=&quot;left&quot;&gt;Trigger&lt;/th&gt;&lt;th&gt;Lint · Tests ·&lt;br&gt;Security&lt;/th&gt;&lt;th&gt;Build +&lt;br&gt;smoke test&lt;/th&gt;&lt;th&gt;Push to&lt;br&gt;GHCR&lt;/th&gt;&lt;th&gt;Deploy&lt;/th&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Pull request&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔&lt;/td&gt;&lt;td align=&quot;center&quot; style=&quot;color: rgb(170, 170, 170);&quot;&gt;–&lt;/td&gt;&lt;td align=&quot;center&quot; style=&quot;color: rgb(170, 170, 170);&quot;&gt;–&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Push develop / main&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔&lt;/td&gt;&lt;td align=&quot;center&quot; style=&quot;color: rgb(170, 170, 170);&quot;&gt;–&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Push tag v* (on main)&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔ after&lt;br&gt;approval&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;Manual run&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔&lt;/td&gt;&lt;td align=&quot;center&quot;&gt;✔&lt;/td&gt;&lt;td align=&quot;center&quot; style=&quot;color: rgb(170, 170, 170);&quot;&gt;–&lt;/td&gt;&lt;td align=&quot;center&quot; style=&quot;color: rgb(170, 170, 170);&quot;&gt;–&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;&lt;/table&gt;&lt;br&gt;&lt;div&gt;&lt;br/&gt;&lt;/div&gt;" vertex="1">
+                    <mxGeometry height="260" width="400" x="130" y="660" as="geometry"/>
+                </mxCell>
+                <mxCell id="legend" parent="1" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=12;" value="&lt;b&gt;Legend&lt;/b&gt;&lt;br&gt;&lt;font color=&#39;#6c8ebf&#39;&gt;■&lt;/font&gt; job runs on every activation&lt;br&gt;&lt;font color=&#39;#d6b656&#39;&gt;■&lt;/font&gt; conditional job (dashed)&lt;br&gt;- - → only under the given condition&lt;br&gt;&lt;b&gt;DRY RUN&lt;/b&gt;: no cloud / real Ollama, only simulated" vertex="1">
+                    <mxGeometry height="100" width="400" x="680" y="660" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>
