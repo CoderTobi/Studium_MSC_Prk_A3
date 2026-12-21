@@ -63,7 +63,7 @@
 			id="email"
 			name="email"
 			type="email"
-			class="input"
+			class="input w-[334px]"
 			autocomplete="email"
 			autocapitalize="none"
 			spellcheck="false"
@@ -79,7 +79,7 @@
 			id="password"
 			name="password"
 			type="password"
-			class="input"
+			class="input w-[334px]"
 			autocomplete={creating ? 'new-password' : 'current-password'}
 			aria-invalid={error ? 'true' : undefined}
 			aria-describedby="{creating ? 'password-hint' : ''}{error ? ' sign-in-error' : ''}"
@@ -95,7 +95,7 @@
 		<p id="sign-in-error" role="alert" class="text-sm text-red-700">{error}</p>
 	{/if}
 
-	<button type="submit" class="btn-primary w-full" disabled={busy}>
+	<button type="submit" class="btn-primary w-[334px]" disabled={busy}>
 		{#if busy}<Spinner />{/if}
 		{creating ? 'Create account' : 'Sign in'}
 	</button>

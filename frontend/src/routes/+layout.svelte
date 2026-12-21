@@ -1,5 +1,4 @@
 <script lang="ts">
-	import './layout.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import AppFooter from '#lib/components/layout/AppFooter.svelte';
 	import AppHeader from '#lib/components/layout/AppHeader.svelte';
@@ -15,7 +14,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	<title>AI Shopping List</title>
+	<title>Shopping List</title>
 </svelte:head>
 
 <div class="flex min-h-dvh flex-col">
@@ -23,7 +22,7 @@
 		<DebugModeBanner />
 	{/if}
 	<AppHeader user={auth.user} onSignOut={signOut} />
-	<main class="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:py-8">
+	<main class="mx-auto w-[1100px] flex-1 px-4 py-8">
 		{@render children()}
 	</main>
 	<AppFooter />

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { Item } from '#lib/api/index.ts';
-	import AiBadge from '../AiBadge.svelte';
 	import Icon from '../icons/Icon.svelte';
 	import Spinner from '../Spinner.svelte';
 
@@ -18,10 +17,7 @@
 		{@const removing = isRemoving(item.id)}
 		<li class="flex items-center gap-3 py-2.5" class:opacity-50={removing}>
 			<!-- Always rendered as text, never as HTML. -->
-			<span class="min-w-0 flex-1 break-words">{item.name}</span>
-			{#if item.source === 'ai_recommendation'}
-				<AiBadge />
-			{/if}
+			<span class="w-[400px] break-words">{item.name}</span>
 			<button
 				type="button"
 				class="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-red-600 disabled:cursor-not-allowed"

@@ -1,12 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import ErrorAlert from '#lib/components/ErrorAlert.svelte';
-	import Icon from '#lib/components/icons/Icon.svelte';
 	import AddItemForm from '#lib/components/items/AddItemForm.svelte';
 	import ItemList from '#lib/components/items/ItemList.svelte';
-	import AiDisclaimer from '#lib/components/recommendations/AiDisclaimer.svelte';
 	import PromptForm from '#lib/components/recommendations/PromptForm.svelte';
-	import SuggestionPanel from '#lib/components/recommendations/SuggestionPanel.svelte';
 	import Spinner from '#lib/components/Spinner.svelte';
 	import { api } from '#lib/services.ts';
 	import { RecommendationsStore } from '#lib/stores/recommendations.svelte.ts';
@@ -15,7 +12,7 @@
 	// Created per page instance, so nothing is left over after a sign-out.
 	const list = new ShoppingListStore(api.items);
 	const recommendations = new RecommendationsStore(api.recommendations, (names) =>
-		list.addMany(names, 'ai_recommendation')
+		list.addMany(names, 'manual')
 	);
 
 	onMount(() => {
@@ -25,11 +22,11 @@
 </script>
 
 <svelte:head>
-	<title>My shopping list · AI Shopping List</title>
+	<title>My shopping list · Shopping List</title>
 </svelte:head>
 
-<div class="grid items-start gap-6 lg:grid-cols-2">
-	<section aria-labelledby="list-heading" class="space-y-4 card">
+<div class="grid grid-cols-[520px_520px] items-start gap-6">
+	<section aria-labelledby="list-heading" class="card w-[520px] space-y-4">
 		<div class="flex items-baseline justify-between gap-2">
 			<h1 id="list-heading" class="text-lg font-semibold">My shopping list</h1>
 			{#if list.loadState === 'ready'}
@@ -59,7 +56,7 @@
 			<p
 				class="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500"
 			>
-				Your list is empty. Add an item above or ask the AI for ideas.
+				Your list is empty. Add an item above or enter a meal on the right.
 			</p>
 		{:else}
 			<ItemList
@@ -70,15 +67,11 @@
 		{/if}
 	</section>
 
-	<section aria-labelledby="ai-heading" class="space-y-4 card">
+	<section aria-labelledby="meal-heading" class="card w-[520px] space-y-4">
 		<div class="space-y-1">
-			<h2 id="ai-heading" class="flex items-center gap-2 text-lg font-semibold">
-				<Icon name="sparkles" class="size-5 text-ai-600" />
-				Ask the AI
-			</h2>
+			<h2 id="meal-heading" class="text-lg font-semibold">Add a meal</h2>
 			<p class="text-sm text-slate-600">
-				Describe a dish or meal and get suggestions for your shopping list. You decide which ones to
-				add.
+				Describe a dish or meal and its ingredients are added to your shopping list.
 			</p>
 		</div>
 
@@ -96,10 +89,12 @@
 				/>
 			{/if}
 
-			{#if recommendations.state === 'ready'}
-				<SuggestionPanel store={recommendations} />
-			{:else}
-				<AiDisclaimer />
+			{#if recommendations.state === 'idle' && recommendations.lastAdded !== null}
+				<p class="text-sm text-slate-600">
+					{recommendations.lastAdded === 0
+						? 'No matching ingredients found. Try describing a dish or a meal.'
+						: `Added ${recommendations.lastAdded} ${recommendations.lastAdded === 1 ? 'item' : 'items'} to your list.`}
+				</p>
 			{/if}
 		</div>
 	</section>

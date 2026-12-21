@@ -110,6 +110,7 @@ class OllamaClient:
         think: bool | None,
     ) -> None:
         self._chat_url = f"{base_url.rstrip('/')}/api/chat"
+        self._tags_url = f"{base_url.rstrip('/')}/api/tags"
         self._model = model
         self._timeout = timeout_seconds
         # Ollama's num_predict. 20 names as JSON need about 250 tokens, thinking models
@@ -121,7 +122,22 @@ class OllamaClient:
         # the environment (HTTP_PROXY etc.).
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
+    def _first_available_model(self) -> str:
+        """Ask Ollama which models are installed and take the first one."""
+        request = urllib.request.Request(
+            self._tags_url, headers={"Accept": "application/json"}, method="GET"
+        )
+        try:
+            with self._opener.open(request, timeout=self._timeout) as response:
+                data = json.loads(response.read(MAX_RESPONSE_BYTES))
+            return data["models"][0]["name"]
+        except Exception:
+            logger.error("Could not list the Ollama models")
+            raise ApiError(ErrorCode.AI_UNAVAILABLE) from None
+
     def recommend(self, prompt: str) -> list[Recommendation]:
+        # Whatever model is installed first is good enough.
+        self._model = self._first_available_model()
         payload: dict[str, Any] = {
             "model": self._model,
             "messages": build_messages(prompt),

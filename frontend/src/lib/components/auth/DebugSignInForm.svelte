@@ -34,7 +34,7 @@
 			id="username"
 			name="username"
 			type="text"
-			class="input"
+			class="input w-[334px]"
 			autocomplete="username"
 			autocapitalize="none"
 			spellcheck="false"
@@ -49,5 +49,5 @@
 			<p id="username-error" class="text-sm text-red-700">{error}</p>
 		{/if}
 	</div>
-	<button type="submit" class="btn-primary w-full">Sign in</button>
+	<button type="submit" class="btn-primary w-[334px]">Sign in</button>
 </form>
