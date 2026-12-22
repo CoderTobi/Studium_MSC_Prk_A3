@@ -68,7 +68,6 @@
 
 
 ## Other
-- The prototype in `/prototype` must be ignored and not used as reference
 - AI agents like claude must ignore the `.drawio` files 
 - API Keys and secrets must never be tracked by git and should live in seprate files
 - Beware of emudhra certificate incident
