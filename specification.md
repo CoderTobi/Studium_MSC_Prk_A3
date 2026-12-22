@@ -45,6 +45,14 @@
 - The Backend should log which model was used and how many tokens it burned
 - The Backend should not log the prompt or response by default
 
+## Health-Endpoint
+- The backend needs a `/health` endpoint
+- The response must include these metrics:
+    - The latency of the AI calls
+    - The token usage of the AI calls
+    - The availability of the AI suggestion service
+    - up to 2 additional metrics that make sense and are easy to implement
+
 ## Tech Stack
 - keep dependecies as low as possible
 ### Frontend
