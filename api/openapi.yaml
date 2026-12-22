@@ -139,11 +139,18 @@ paths:
     get:
       tags: [System]
       operationId: getHealth
-      summary: Liveness check
+      summary: Liveness check and AI metrics
       description: |
         Shows whether the backend process is up, for example for the Docker Compose
         healthcheck. Needs no authentication and isn't rate limited per user.
-        The response deliberately says nothing about Ollama, Firestore or the configuration.
+
+        The status is always `200` while the backend is running, even if the AI suggestion
+        service is down (`ai.available` is `false` then), so that a failure of Ollama
+        doesn't get a working backend restarted.
+
+        All metrics are totals over all users, kept in memory since the backend started.
+        The response deliberately says nothing about Firestore, the configuration (such as
+        the model or URL of Ollama), prompts or individual users.
       security: []
       responses:
         "200":
@@ -157,6 +164,17 @@ paths:
                 $ref: "#/components/schemas/HealthResponse"
               example:
                 status: ok
+                uptimeSeconds: 3621
+                ai:
+                  available: true
+                  latencyMs:
+                    last: 1875
+                    average: 2140
+                  tokens:
+                    prompt: 5400
+                    output: 1530
+                    total: 6930
+                  errorRate: 0.04
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -712,11 +730,68 @@ components:
     HealthResponse:
       type: object
       additionalProperties: false
-      required: [status]
+      required: [status, uptimeSeconds, ai]
       properties:
         status:
           type: string
           const: ok
+        uptimeSeconds:
+          type: integer
+          minimum: 0
+          description: Seconds since the backend started. All other metrics cover this period.
+        ai:
+          $ref: "#/components/schemas/AIHealth"
+
+    AIHealth:
+      type: object
+      description: Metrics about the AI suggestion service.
+      additionalProperties: false
+      required: [available, latencyMs, tokens, errorRate]
+      properties:
+        available:
+          type: [boolean, "null"]
+          description: |
+            Whether Ollama is reachable and has the configured model. Checked at most
+            every 10 seconds. `null` if there is no result yet.
+        latencyMs:
+          type: object
+          description: |
+            Duration of the AI calls in milliseconds, including calls that timed out.
+            Calls that Ollama refused or answered with an HTTP error are left out.
+            `null` if no call has been measured yet.
+          additionalProperties: false
+          required: [last, average]
+          properties:
+            last:
+              type: [integer, "null"]
+              minimum: 0
+            average:
+              type: [integer, "null"]
+              minimum: 0
+              description: Average of the last 100 calls.
+        tokens:
+          type: object
+          description: Tokens used by all AI calls, as reported by Ollama.
+          additionalProperties: false
+          required: [prompt, output, total]
+          properties:
+            prompt:
+              type: integer
+              minimum: 0
+            output:
+              type: integer
+              minimum: 0
+            total:
+              type: integer
+              minimum: 0
+        errorRate:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 1
+          description: |
+            Share of the AI calls that failed (Ollama unavailable, timeout or invalid
+            response). Prompts that the backend rejects never reach Ollama and don't
+            count. `null` if there was no call yet.
 
     ItemId:
       type: string

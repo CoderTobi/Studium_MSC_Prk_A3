@@ -50,9 +50,11 @@ class FakeAIClient:
         self,
         recommendations: Sequence[Recommendation] | None = None,
         error: ApiError | None = None,
+        available: bool = True,
     ) -> None:
         self.recommendations = list(recommendations or [])
         self.error = error
+        self.available = available
         self.prompts: list[str] = []
 
     def recommend(self, prompt: str) -> list[Recommendation]:
@@ -60,3 +62,6 @@ class FakeAIClient:
         if self.error is not None:
             raise self.error
         return list(self.recommendations)
+
+    def is_available(self) -> bool:
+        return self.available

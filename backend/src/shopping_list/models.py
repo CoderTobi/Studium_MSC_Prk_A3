@@ -5,6 +5,7 @@ from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictStr
+from pydantic.alias_generators import to_camel
 
 ITEM_ID_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 ITEM_NAME_MAX_LENGTH = 100
@@ -71,5 +72,31 @@ class RecommendationResponse(BaseModel):
     disclaimer: str
 
 
-class HealthResponse(BaseModel):
+class _HealthModel(BaseModel):
+    """Base for the health schemas: snake_case in Python, camelCase in JSON."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class AILatency(_HealthModel):
+    last: int | None
+    average: int | None
+
+
+class AITokenUsage(_HealthModel):
+    prompt: int
+    output: int
+    total: int
+
+
+class AIHealth(_HealthModel):
+    available: bool | None
+    latency_ms: AILatency
+    tokens: AITokenUsage
+    error_rate: float | None
+
+
+class HealthResponse(_HealthModel):
     status: Literal["ok"] = "ok"
+    uptime_seconds: int
+    ai: AIHealth

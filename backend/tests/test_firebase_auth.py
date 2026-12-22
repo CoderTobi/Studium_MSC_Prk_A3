@@ -35,6 +35,7 @@ from shopping_list.auth import (
 from shopping_list.config import ConfigError, Settings
 from shopping_list.errors import ApiError, ErrorCode
 from shopping_list.main import create_app
+from tests.fakes import FakeAIClient
 
 PROJECT_ID = "demo-shopping-list"
 ISSUER = f"https://securetoken.google.com/{PROJECT_ID}"
@@ -480,7 +481,7 @@ class TestBuildAuthenticator:
         app = create_app(
             Settings(google_cloud_project=PROJECT_ID),
             repository=object(),  # type: ignore[arg-type]
-            ai_client=object(),  # type: ignore[arg-type]
+            ai_client=FakeAIClient(),
         )
         with TestClient(app):
             pass

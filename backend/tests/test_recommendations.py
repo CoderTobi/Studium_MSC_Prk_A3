@@ -134,6 +134,9 @@ class TestAiErrors:
             def recommend(self, prompt):
                 raise RuntimeError("model output: secret-text")
 
+            def is_available(self):
+                return True
+
         response = ask(make_client(ai_client=Broken()), "pasta")
         assert response.status_code == 500
         assert response.json()["error"]["code"] == "INTERNAL_ERROR"
