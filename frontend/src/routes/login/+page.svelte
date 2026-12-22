@@ -9,10 +9,10 @@
 </script>
 
 <svelte:head>
-	<title>Sign in · AI Shopping List</title>
+	<title>Sign in · Shopping List</title>
 </svelte:head>
 
-<div class="mx-auto max-w-sm space-y-6 py-4 sm:py-10">
+<div class="mx-auto w-[384px] space-y-6 py-10">
 	<div class="space-y-1 text-center">
 		<h1 class="text-2xl font-semibold">Sign in</h1>
 		<p class="text-sm text-slate-600">Sign in to see and edit your shopping list.</p>

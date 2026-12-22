@@ -18,7 +18,7 @@
 	role="alert"
 	class="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"
 >
-	<div class="min-w-0 flex-1 space-y-1">
+	<div class="w-[400px] space-y-1">
 		<p>{error.message}</p>
 		{#if error.code === 'RATE_LIMIT_EXCEEDED' && error.retryAfterSeconds !== undefined}
 			<p>You can try again in {error.retryAfterSeconds} seconds.</p>

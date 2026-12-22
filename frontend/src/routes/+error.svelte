@@ -4,10 +4,10 @@
 </script>
 
 <svelte:head>
-	<title>{page.status} · AI Shopping List</title>
+	<title>{page.status} · Shopping List</title>
 </svelte:head>
 
-<div class="mx-auto max-w-md space-y-4 py-10 text-center">
+<div class="mx-auto w-[448px] space-y-4 py-10 text-center">
 	<p class="text-5xl font-bold text-slate-300">{page.status}</p>
 	<h1 class="text-xl font-semibold">
 		{page.status === 404 ? 'Page not found' : 'Something went wrong'}

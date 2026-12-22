@@ -18,14 +18,13 @@
 
 	function submit(event?: SubmitEvent) {
 		event?.preventDefault();
-		if (loading) return;
 		validationError = validatePrompt(prompt);
 		if (!validationError) onSubmit(prompt);
 	}
 
 	function onkeydown(event: KeyboardEvent) {
-		// Ctrl/Cmd + Enter submits, plain Enter adds a new line.
-		if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+		// Enter submits, also while a request is still running. Shift + Enter adds a new line.
+		if (event.key === 'Enter' && !event.shiftKey) {
 			event.preventDefault();
 			submit();
 		}
@@ -43,13 +42,13 @@
 		id="prompt"
 		name="prompt"
 		rows="3"
-		class="input resize-y focus:border-ai-600 focus:ring-ai-600/20"
+		class="input w-[468px] resize-y"
 		placeholder="e.g. Spaghetti bolognese for four people tonight"
 		aria-invalid={validationError || tooLong ? 'true' : undefined}
 		aria-describedby="prompt-hint{validationError ? ' prompt-error' : ''}"></textarea>
 
 	<div class="flex items-center justify-between gap-2 text-xs text-slate-500">
-		<span id="prompt-hint" class="hidden sm:inline">Ctrl + Enter to send</span>
+		<span id="prompt-hint">Enter to send</span>
 		<span class="ml-auto tabular-nums" class:text-red-700={tooLong}>
 			{length} / {PROMPT_MAX_LENGTH}
 		</span>
@@ -59,14 +58,14 @@
 		<p id="prompt-error" class="text-sm text-red-700">{validationError}</p>
 	{/if}
 
-	<div class="flex flex-wrap gap-2">
-		<button type="submit" class="btn-ai" disabled={loading}>
+	<div class="flex gap-2">
+		<button type="submit" class="btn-primary w-[160px]" disabled={loading}>
 			{#if loading}
 				<Spinner />
-				Thinking…
+				Loading…
 			{:else}
-				<Icon name="sparkles" class="size-4" />
-				Get suggestions
+				<Icon name="plus" class="size-4" />
+				Add ingredients
 			{/if}
 		</button>
 		{#if loading}

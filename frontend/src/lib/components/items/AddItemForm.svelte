@@ -46,7 +46,7 @@
 			id="new-item"
 			name="name"
 			type="text"
-			class="input"
+			class="input w-[390px]"
 			placeholder="Add an item, e.g. Milk"
 			autocomplete="off"
 			enterkeyhint="done"
