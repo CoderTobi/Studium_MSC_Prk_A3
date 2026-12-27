@@ -45,6 +45,14 @@
 - The Backend should log which model was used and how many tokens it burned
 - The Backend should not log the prompt or response by default
 
+## Health-Endpoint
+- The backend needs a `/health` endpoint
+- The response must include these metrics:
+    - The latency of the AI calls
+    - The token usage of the AI calls
+    - The availability of the AI suggestion service
+    - up to 2 additional metrics that make sense and are easy to implement
+
 ## Tech Stack
 - keep dependecies as low as possible
 ### Frontend
@@ -68,7 +76,6 @@
 
 
 ## Other
-- The prototype in `/prototype` must be ignored and not used as reference
 - AI agents like claude must ignore the `.drawio` files 
 - API Keys and secrets must never be tracked by git and should live in seprate files
 - Beware of emudhra certificate incident

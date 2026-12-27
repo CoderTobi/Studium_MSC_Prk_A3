@@ -1,5 +1,7 @@
 """Client for the Ollama chat API (``POST {OLLAMA_URL}/api/chat``).
 
+``POST {OLLAMA_URL}/api/show`` is used to check whether the configured model is available.
+
 The backend is the only component that talks to Ollama. Ollama runs on the host OS,
 outside of Docker. The client uses only the standard library, so it adds no
 dependency.
@@ -20,7 +22,7 @@ missing model give ``AI_UNAVAILABLE``, no answer within the timeout gives
 ``AI_TIMEOUT``, an unusable answer gives ``AI_INVALID_RESPONSE``.
 
 Logged per call: the model and the token usage. Prompts and model output are never
-logged.
+logged. Latency, token usage and failures are also recorded for ``GET /health``.
 """
 
 import http.client
@@ -30,6 +32,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from shopping_list.ai_metrics import AIMetrics
 from shopping_list.errors import ApiError, ErrorCode
 from shopping_list.logging_setup import get_logger
 from shopping_list.models import Recommendation
@@ -44,6 +47,9 @@ logger = get_logger("ollama")
 
 # Upper bound for the HTTP response body of /api/chat.
 MAX_RESPONSE_BYTES = 256 * 1024
+
+# Timeout of the availability check. /api/show doesn't run the model, so it is fast.
+AVAILABILITY_TIMEOUT_SECONDS = 2
 
 SYSTEM_PROMPT = f"""\
 You are a grocery shopping assistant inside a shopping list app.
@@ -108,8 +114,10 @@ class OllamaClient:
         timeout_seconds: float,
         max_output_tokens: int,
         think: bool | None,
+        metrics: AIMetrics | None = None,
     ) -> None:
         self._chat_url = f"{base_url.rstrip('/')}/api/chat"
+        self._show_url = f"{base_url.rstrip('/')}/api/show"
         self._model = model
         self._timeout = timeout_seconds
         # Ollama's num_predict. 20 names as JSON need about 250 tokens, thinking models
@@ -117,6 +125,7 @@ class OllamaClient:
         self._max_output_tokens = max_output_tokens
         # None: don't send "think", the model's default applies.
         self._think = think
+        self._metrics = metrics or AIMetrics()
         # Ollama is a local service: never route the requests through a proxy from
         # the environment (HTTP_PROXY etc.).
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -132,9 +141,38 @@ class OllamaClient:
         if self._think is not None:
             payload["think"] = self._think
         started = time.perf_counter()
-        body = self._post(payload)
+        try:
+            body = self._post(payload)
+        except ApiError as exc:
+            # Without an answer from the model (connection refused, HTTP error) the
+            # duration would only distort the latency. A timeout does count.
+            answered = exc.code is not ErrorCode.AI_UNAVAILABLE
+            duration_ms = (time.perf_counter() - started) * 1000
+            self._metrics.record_call(duration_ms if answered else None, failed=True)
+            raise
         duration_ms = (time.perf_counter() - started) * 1000
 
+        try:
+            recommendations = self._parse_response(body, duration_ms)
+        except ApiError:
+            self._metrics.record_call(duration_ms, failed=True)
+            raise
+        self._metrics.record_call(duration_ms, failed=False)
+        return recommendations
+
+    def is_available(self) -> bool:
+        """Whether Ollama is reachable and has the configured model."""
+        request = self._json_request(self._show_url, {"model": self._model})
+        try:
+            with self._opener.open(request, timeout=AVAILABILITY_TIMEOUT_SECONDS) as response:
+                return response.status == 200
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            return False
+        except (OSError, http.client.HTTPException):
+            return False
+
+    def _parse_response(self, body: bytes, duration_ms: float) -> list[Recommendation]:
         try:
             envelope = json.loads(body)
         except ValueError:
@@ -144,7 +182,7 @@ class OllamaClient:
             logger.warning("Ollama response is not a JSON object (model=%s)", self._model)
             raise ApiError(ErrorCode.AI_INVALID_RESPONSE)
 
-        self._log_usage(envelope, duration_ms)
+        self._record_usage(envelope, duration_ms)
 
         message = envelope.get("message")
         content = message.get("content") if isinstance(message, dict) else None
@@ -163,13 +201,17 @@ class OllamaClient:
             )
             raise
 
-    def _post(self, payload: dict[str, Any]) -> bytes:
-        request = urllib.request.Request(
-            self._chat_url,
+    @staticmethod
+    def _json_request(url: str, payload: dict[str, Any]) -> urllib.request.Request:
+        return urllib.request.Request(
+            url,
             data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json", "Accept": "application/json"},
             method="POST",
         )
+
+    def _post(self, payload: dict[str, Any]) -> bytes:
+        request = self._json_request(self._chat_url, payload)
         try:
             # With "stream": false Ollama sends nothing until the answer is complete,
             # so the socket timeout bounds the whole generation.
@@ -200,9 +242,10 @@ class OllamaClient:
             raise ApiError(ErrorCode.AI_INVALID_RESPONSE)
         return body
 
-    def _log_usage(self, envelope: dict[str, Any], duration_ms: float) -> None:
+    def _record_usage(self, envelope: dict[str, Any], duration_ms: float) -> None:
         prompt_tokens = _token_count(envelope.get("prompt_eval_count"))
         output_tokens = _token_count(envelope.get("eval_count"))
+        self._metrics.record_tokens(prompt_tokens, output_tokens)
         logger.info(
             "Ollama call: model=%s prompt_tokens=%d output_tokens=%d total_tokens=%d "
             "duration_ms=%.0f",

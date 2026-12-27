@@ -6,6 +6,9 @@ any other prompt a fixed list. So the numbers of a run against this server say n
 about the quality of the model; they only show that the pipeline (backend image ->
 Ollama API -> eval script -> report) works end to end.
 
+POST /api/show, which the backend uses to check whether the model is available, always
+succeeds.
+
 Usage: uv run fake_ollama.py [--port 11434]
 """
 
@@ -39,11 +42,14 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, b"Ollama is running", "text/plain")
 
     def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        request = json.loads(self.rfile.read(length))
+        if self.path == "/api/show":  # availability check: every model exists
+            self._send(200, b"{}")
+            return
         if self.path != "/api/chat":
             self._send(404, b'{"error": "not found"}')
             return
-        length = int(self.headers.get("Content-Length") or 0)
-        request = json.loads(self.rfile.read(length))
         user = next(m["content"] for m in request["messages"] if m["role"] == "user")
         match = PROMPT_RE.search(user)
         prompt = match.group(1).strip() if match else ""

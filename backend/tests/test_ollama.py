@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from shopping_list.ai_metrics import AIMetrics
 from shopping_list.errors import ApiError, ErrorCode
 from shopping_list.ollama import (
     MAX_RESPONSE_BYTES,
@@ -208,6 +209,79 @@ class TestLogging:
         assert "output-marker" not in app_logs.text
 
 
+class TestMetrics:
+    def make(self, url: str, timeout: float = 5) -> tuple[OllamaClient, AIMetrics]:
+        metrics = AIMetrics()
+        client = OllamaClient(
+            url, MODEL, timeout, max_output_tokens=MAX_OUTPUT_TOKENS, think=None, metrics=metrics
+        )
+        return client, metrics
+
+    def test_success(self, ollama):
+        client, metrics = self.make(ollama.url)
+        client.recommend("pasta")
+        snapshot = metrics.snapshot()
+        assert snapshot.last_latency_ms > 0
+        assert (snapshot.prompt_tokens, snapshot.output_tokens) == (120, 34)
+        assert snapshot.error_rate == 0
+
+    def test_invalid_output_counts_tokens_latency_and_error(self, ollama):
+        ollama.respond_json(chat_response("garbage"))
+        client, metrics = self.make(ollama.url)
+        with pytest.raises(ApiError):
+            client.recommend("pasta")
+        snapshot = metrics.snapshot()
+        assert snapshot.last_latency_ms > 0
+        assert (snapshot.prompt_tokens, snapshot.output_tokens) == (120, 34)
+        assert snapshot.error_rate == 1
+
+    def test_timeout_counts_as_latency(self, ollama):
+        ollama.delay_seconds = 1
+        client, metrics = self.make(ollama.url, timeout=0.2)
+        with pytest.raises(ApiError):
+            client.recommend("pasta")
+        assert metrics.snapshot().last_latency_ms >= 150
+        assert metrics.snapshot().error_rate == 1
+
+    def test_http_error_has_no_latency(self, ollama):
+        ollama.respond_json({"error": "boom"}, status=500)
+        client, metrics = self.make(ollama.url)
+        with pytest.raises(ApiError):
+            client.recommend("pasta")
+        assert metrics.snapshot().last_latency_ms is None
+        assert metrics.snapshot().error_rate == 1
+
+    def test_unreachable_has_no_latency(self):
+        client, metrics = self.make(UNREACHABLE_OLLAMA_URL)
+        with pytest.raises(ApiError):
+            client.recommend("pasta")
+        assert metrics.snapshot().last_latency_ms is None
+        assert metrics.snapshot().error_rate == 1
+
+
+class TestAvailability:
+    def test_available(self, ollama):
+        assert make(ollama).is_available() is True
+        assert ollama.paths == ["/api/show"]
+        assert ollama.requests == [{"model": MODEL}]
+
+    @pytest.mark.parametrize("status", [404, 500])
+    def test_http_error(self, ollama, status):
+        ollama.respond_json({"error": "model not found"}, status=status)
+        assert make(ollama).is_available() is False
+
+    def test_unreachable(self):
+        client = OllamaClient(
+            UNREACHABLE_OLLAMA_URL, MODEL, 5, max_output_tokens=MAX_OUTPUT_TOKENS, think=None
+        )
+        assert client.is_available() is False
+
+    def test_timeout(self, ollama, monkeypatch):
+        monkeypatch.setattr("shopping_list.ollama.AVAILABILITY_TIMEOUT_SECONDS", 0.1)
+        ollama.delay_seconds = 0.5
+        assert make(ollama).is_available() is False
+
+
 class TestEndpoint:
     """The whole pipeline through the HTTP API, with the real client."""
 
@@ -220,6 +294,15 @@ class TestEndpoint:
             {"name": "Ground beef"},
         ]
         assert ollama.requests[0]["model"] == MODEL
+
+    def test_health_shows_the_call(self, make_client, ollama):
+        client = make_client(ollama_url=ollama.url, ollama_model=MODEL)
+        client.post("/api/v1/recommendations", json={"prompt": "pasta"})
+        ai = client.get("/api/v1/health").json()["ai"]
+        assert ai["available"] is True
+        assert ai["latencyMs"]["last"] is not None
+        assert ai["tokens"] == {"prompt": 120, "output": 34, "total": 154}
+        assert ai["errorRate"] == 0
 
     def test_abusive_output_never_reaches_the_client(self, make_client, ollama):
         output = json.dumps(

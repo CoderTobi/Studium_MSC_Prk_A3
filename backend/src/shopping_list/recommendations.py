@@ -55,6 +55,10 @@ class AIClient(Protocol):
         """Ask the model for item recommendations for an already validated prompt."""
         ...
 
+    def is_available(self) -> bool:
+        """Whether the AI service can currently answer calls. Must not call the model."""
+        ...
+
 
 def validate_prompt(prompt: str, max_length: int) -> str:
     """Trim the prompt and check its length in Unicode characters."""

@@ -66,6 +66,22 @@ TOKEN="e30.$(printf '{"sub":"alice"}' | base64 | tr '+/' '-_' | tr -d '=').x"
 curl localhost:8000/api/v1/items -H "Authorization: Bearer $TOKEN"
 ```
 
+## Health and metrics
+
+`GET /api/v1/health` needs no token and always answers `200` while the backend is running,
+even if Ollama is down, because Docker and Cloud Run use it as health probe.
+
+| Field | Meaning |
+|---|---|
+| `uptimeSeconds` | Seconds since the backend started |
+| `ai.available` | Ollama is reachable and has the model `OLLAMA_MODEL`. Checked at most every 10 s without running the model; `null` if there is no result yet |
+| `ai.latencyMs` | Duration of the last AI call and average of the last 100, including timeouts but not calls that Ollama refused or answered with an HTTP error |
+| `ai.tokens` | Prompt, output and total tokens of all AI calls |
+| `ai.errorRate` | Share of AI calls that failed (0 to 1) |
+
+Latency and error rate are `null` until the first AI call. The metrics are kept in memory
+and reset when the backend restarts.
+
 ## Authentication
 
 With `AUTH_DISABLED=false` (the default) every endpoint except `/health` needs the
