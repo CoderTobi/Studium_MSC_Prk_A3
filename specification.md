@@ -53,6 +53,11 @@
     - The availability of the AI suggestion service
     - up to 2 additional metrics that make sense and are easy to implement
 
+## Dashboard
+- Very basic and functional UI (Nothing to fancy)
+- Visualzies the metrics from the health endpoint
+- Displays an alarm if a metric is bad
+
 ## Tech Stack
 - keep dependecies as low as possible
 ### Frontend
