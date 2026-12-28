@@ -41,6 +41,8 @@ and uptime are only informative.
 
 - The error rate recovers as new AI calls succeed, not over time. With few calls, a single
   failure can raise the alarm.
+- If the AI is turned off on purpose (`AI_DISABLED=true` in the backend), the AI suggestion
+  service is shown as "Disabled" and raises no alarm.
 - Alarms are only shown on the page. There are no notifications.
 
 ## Checks

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { findAlarms } from '#lib/alarms.ts';
+	import type { Health } from '#lib/health.ts';
 	import MetricTile from '#lib/MetricTile.svelte';
 	import { StatusMonitor } from '#lib/status.svelte.ts';
 
@@ -28,8 +29,11 @@
 		ms === null ? NO_DATA : `${(ms / 1000).toFixed(1)} s`;
 	const formatPercent = (rate: number | null) =>
 		rate === null ? NO_DATA : `${(rate * 100).toFixed(1)} %`;
-	const formatAvailable = (available: boolean | null) =>
-		available === null ? 'Unknown' : available ? 'Available' : 'Not available';
+	function formatService({ enabled, available }: Health['ai']): string {
+		if (!enabled) return 'Disabled';
+		if (available === null) return 'Unknown';
+		return available ? 'Available' : 'Not available';
+	}
 
 	function formatUptime(seconds: number): string {
 		const minutes = Math.floor(seconds / 60);
@@ -79,8 +83,10 @@
 		<div class={['grid gap-4 sm:grid-cols-2 lg:grid-cols-3', outdated && 'opacity-60']}>
 			<MetricTile
 				label="AI suggestion service"
-				value={formatAvailable(health.ai.available)}
-				note="Checks Ollama and the configured model"
+				value={formatService(health.ai)}
+				note={health.ai.enabled
+					? 'Checks Ollama and the configured model'
+					: 'Turned off in the backend (AI_DISABLED)'}
 				alarm={!!alarms.available}
 			/>
 			<MetricTile
