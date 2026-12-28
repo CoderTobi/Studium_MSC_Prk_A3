@@ -16,6 +16,7 @@ export type ItemList = Schemas['ItemList'];
 export type Recommendation = Schemas['Recommendation'];
 export type RecommendationRequest = Schemas['RecommendationRequest'];
 export type RecommendationResponse = Schemas['RecommendationResponse'];
+export type HealthResponse = Schemas['HealthResponse'];
 export type ErrorCode = Schemas['ErrorCode'];
 export type FieldError = Schemas['FieldError'];
 export type ErrorResponse = Schemas['ErrorResponse'];

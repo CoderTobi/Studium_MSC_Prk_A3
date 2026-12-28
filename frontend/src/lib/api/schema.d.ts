@@ -12,10 +12,21 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Liveness check
+         * Liveness check and AI metrics
          * @description Shows whether the backend process is up, for example for the Docker Compose
          *     healthcheck. Needs no authentication and isn't rate limited per user.
-         *     The response deliberately says nothing about Ollama, Firestore or the configuration.
+         *
+         *     The status is always `200` while the backend is running, even if the AI suggestion
+         *     service is down (`ai.available` is `false` then), so that a failure of Ollama
+         *     doesn't get a working backend restarted.
+         *
+         *     The metrics cover all users and are kept in memory, so they reset when the backend
+         *     restarts. Tokens are totals since the start; the average latency and the error rate
+         *     cover the last 100 AI calls.
+         *
+         *     `ai.enabled` tells the frontend whether to offer AI recommendations at all. Apart
+         *     from that, the response deliberately says nothing about the configuration (such as
+         *     the model or URL of Ollama), Firestore, prompts or individual users.
          */
         get: operations["getHealth"];
         put?: never;
@@ -148,6 +159,45 @@ export interface components {
         HealthResponse: {
             /** @constant */
             status: "ok";
+            /** @description Seconds since the backend started. */
+            uptimeSeconds: number;
+            ai: components["schemas"]["AIHealth"];
+        };
+        /** @description Metrics about the AI suggestion service. */
+        AIHealth: {
+            /**
+             * @description `false` if AI recommendations are turned off in the backend's configuration. The
+             *     frontend then hides the AI feature.
+             */
+            enabled: boolean;
+            /**
+             * @description Whether Ollama is reachable and has the configured model. Checked at most
+             *     every 10 seconds. `null` if there is no result yet. Always `false`, without a
+             *     check, if `enabled` is `false`.
+             */
+            available: boolean | null;
+            /**
+             * @description Duration of the AI calls in milliseconds, including calls that timed out.
+             *     Calls that Ollama refused or answered with an HTTP error are left out.
+             *     `null` if no call has been measured yet.
+             */
+            latencyMs: {
+                last: number | null;
+                /** @description Average of the last 100 calls. */
+                average: number | null;
+            };
+            /** @description Tokens used by all AI calls since the backend started, as reported by Ollama. */
+            tokens: {
+                prompt: number;
+                output: number;
+                total: number;
+            };
+            /**
+             * @description Share of the last 100 AI calls that failed (Ollama unavailable, timeout or
+             *     invalid response). Prompts that the backend rejects never reach Ollama and don't
+             *     count. `null` if there was no call yet.
+             */
+            errorRate: number | null;
         };
         /**
          * @description Item ID assigned by the backend (for example a Firestore document ID). Clients treat it as opaque.
@@ -219,7 +269,7 @@ export interface components {
          * @description Machine-readable error code. See the table in the API description.
          * @enum {string}
          */
-        ErrorCode: "VALIDATION_ERROR" | "PROMPT_EMPTY" | "PROMPT_TOO_LONG" | "UNAUTHENTICATED" | "ITEM_NOT_FOUND" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "ITEM_LIMIT_REACHED" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "PROMPT_REJECTED" | "RATE_LIMIT_EXCEEDED" | "INTERNAL_ERROR" | "AI_INVALID_RESPONSE" | "AI_UNAVAILABLE" | "AI_TIMEOUT";
+        ErrorCode: "VALIDATION_ERROR" | "PROMPT_EMPTY" | "PROMPT_TOO_LONG" | "UNAUTHENTICATED" | "ITEM_NOT_FOUND" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "ITEM_LIMIT_REACHED" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "PROMPT_REJECTED" | "RATE_LIMIT_EXCEEDED" | "INTERNAL_ERROR" | "AI_INVALID_RESPONSE" | "AI_UNAVAILABLE" | "AI_DISABLED" | "AI_TIMEOUT";
         FieldError: {
             /** @description Path of the offending field, for example `name` or `items[2].name`. */
             field: string;
@@ -473,7 +523,22 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": "ok"
+                     *       "status": "ok",
+                     *       "uptimeSeconds": 3621,
+                     *       "ai": {
+                     *         "enabled": true,
+                     *         "available": true,
+                     *         "latencyMs": {
+                     *           "last": 1875,
+                     *           "average": 2140
+                     *         },
+                     *         "tokens": {
+                     *           "prompt": 5400,
+                     *           "output": 1530,
+                     *           "total": 6930
+                     *         },
+                     *         "errorRate": 0.04
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["HealthResponse"];
@@ -744,22 +809,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The Ollama server can't be reached (`AI_UNAVAILABLE`). */
+            /**
+             * @description The Ollama server can't be reached (`AI_UNAVAILABLE`), or AI recommendations are
+             *     turned off in the backend (`AI_DISABLED`). `AI_DISABLED` is answered before the
+             *     request body is checked.
+             */
             503: {
                 headers: {
                     "X-Request-ID": components["headers"]["X-Request-ID"];
                     [name: string]: unknown;
                 };
                 content: {
-                    /**
-                     * @example {
-                     *       "error": {
-                     *         "code": "AI_UNAVAILABLE",
-                     *         "message": "The AI service is currently unavailable. Please try again later.",
-                     *         "requestId": "7c1e2f9a-3b4d-4e5f-8a6b-1c2d3e4f5a6b"
-                     *       }
-                     *     }
-                     */
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };

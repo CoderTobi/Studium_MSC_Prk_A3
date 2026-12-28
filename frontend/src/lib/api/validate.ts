@@ -3,7 +3,13 @@
  * should send; these guards make sure the UI never works with anything else.
  */
 import { ApiError } from './errors';
-import type { Item, ItemList, Recommendation, RecommendationResponse } from './types';
+import type {
+	HealthResponse,
+	Item,
+	ItemList,
+	Recommendation,
+	RecommendationResponse
+} from './types';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -33,6 +39,15 @@ export function isRecommendationResponse(value: unknown): value is Recommendatio
 		value.recommendations.every(isRecommendation) &&
 		typeof value.disclaimer === 'string'
 	);
+}
+
+/** Only the part of `HealthResponse` that the UI uses. */
+export interface AiStatus {
+	ai: Pick<HealthResponse['ai'], 'enabled'>;
+}
+
+export function isAiStatus(value: unknown): value is AiStatus {
+	return isRecord(value) && isRecord(value.ai) && typeof value.ai.enabled === 'boolean';
 }
 
 /** Returns `value` if it passes `guard`, otherwise throws `INVALID_RESPONSE`. */
