@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from shopping_list.ai_metrics import LATENCY_WINDOW, AIMetrics, AvailabilityMonitor
+from shopping_list.ai_metrics import CALL_WINDOW, AIMetrics, AvailabilityMonitor
 
 
 class TestAIMetrics:
@@ -29,12 +29,14 @@ class TestAIMetrics:
         assert snapshot.error_rate == 0.5
         assert (snapshot.prompt_tokens, snapshot.output_tokens) == (30, 12)
 
-    def test_average_covers_only_recent_calls(self):
+    def test_average_and_error_rate_cover_only_recent_calls(self):
         metrics = AIMetrics()
-        metrics.record_call(1_000_000, failed=False)
-        for _ in range(LATENCY_WINDOW):
+        metrics.record_call(1_000_000, failed=True)
+        for _ in range(CALL_WINDOW):
             metrics.record_call(50, failed=False)
-        assert metrics.snapshot().average_latency_ms == 50
+        snapshot = metrics.snapshot()
+        assert snapshot.average_latency_ms == 50
+        assert snapshot.error_rate == 0
 
     def test_concurrent_calls(self):
         metrics = AIMetrics()

@@ -15,8 +15,8 @@ from shopping_list.logging_setup import get_logger
 
 logger = get_logger("ai_metrics")
 
-# Number of most recent calls that the average latency covers.
-LATENCY_WINDOW = 100
+# Number of most recent calls that the average latency and the error rate cover.
+CALL_WINDOW = 100
 
 # How long a result of the availability check is reused.
 AVAILABILITY_TTL_SECONDS = 10
@@ -39,19 +39,17 @@ class AIMetrics:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._latencies_ms: deque[float] = deque(maxlen=LATENCY_WINDOW)
+        self._latencies_ms: deque[float] = deque(maxlen=CALL_WINDOW)
         self._prompt_tokens = 0
         self._output_tokens = 0
-        self._calls = 0
-        self._failed_calls = 0
+        # One entry per call: whether it failed.
+        self._failures: deque[bool] = deque(maxlen=CALL_WINDOW)
 
     def record_call(self, latency_ms: float | None, *, failed: bool) -> None:
         """Count one finished call. ``latency_ms`` is ``None`` if it says nothing about
         the speed of the model, e.g. because the connection was refused."""
         with self._lock:
-            self._calls += 1
-            if failed:
-                self._failed_calls += 1
+            self._failures.append(failed)
             if latency_ms is not None:
                 self._latencies_ms.append(latency_ms)
 
@@ -63,12 +61,13 @@ class AIMetrics:
     def snapshot(self) -> AIMetricsSnapshot:
         with self._lock:
             latencies = self._latencies_ms
+            failures = self._failures
             return AIMetricsSnapshot(
                 last_latency_ms=latencies[-1] if latencies else None,
                 average_latency_ms=sum(latencies) / len(latencies) if latencies else None,
                 prompt_tokens=self._prompt_tokens,
                 output_tokens=self._output_tokens,
-                error_rate=self._failed_calls / self._calls if self._calls else None,
+                error_rate=sum(failures) / len(failures) if failures else None,
             )
 
 
