@@ -76,8 +76,8 @@ even if Ollama is down, because Docker and Cloud Run use it as health probe.
 | `uptimeSeconds` | Seconds since the backend started |
 | `ai.available` | Ollama is reachable and has the model `OLLAMA_MODEL`. Checked at most every 10 s without running the model; `null` if there is no result yet |
 | `ai.latencyMs` | Duration of the last AI call and average of the last 100, including timeouts but not calls that Ollama refused or answered with an HTTP error |
-| `ai.tokens` | Prompt, output and total tokens of all AI calls |
-| `ai.errorRate` | Share of AI calls that failed (0 to 1) |
+| `ai.tokens` | Prompt, output and total tokens of all AI calls since the backend started |
+| `ai.errorRate` | Share of the last 100 AI calls that failed (0 to 1) |
 
 Latency and error rate are `null` until the first AI call. The metrics are kept in memory
 and reset when the backend restarts.

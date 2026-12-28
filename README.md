@@ -2,6 +2,7 @@
 - See [specification](specification.md)
 - See [backend](backend/README.md) for setup, configuration and running the backend
 - See [frontend](frontend/README.md) for setup, configuration and running the frontend
+- See [dashboard](dashboard/README.md) for the monitoring dashboard and its alarms
 - See [GH repo](https://github.com/CoderTobi/Studium_MSC_Prk_A3)
 ## Deployment with Docker Compose
 - Ollama runs on the host OS, not in Docker
@@ -12,7 +13,7 @@
 - Optional: create `.env` from [.env.example](.env.example) to set ports and the URLs the browser uses
     - Needed whenever the app is not opened via `localhost`, e.g. on a home server: `FRONTEND_ORIGIN=http://homeserver:3000` and `BACKEND_URL=http://homeserver:8000`
 - Start: `docker compose up -d --build`
-- Frontend: http://localhost:3000, backend: http://localhost:8000
+- Frontend: http://localhost:3000, backend: http://localhost:8000, monitoring dashboard: http://localhost:3001
 ## Devcontainer Setup
 - Install WSL 2
 - Install Distro (I use Debian, but I guess Ubuntu is fine too)
