@@ -38,6 +38,7 @@ class ErrorCode(StrEnum):
     INTERNAL_ERROR = "INTERNAL_ERROR"
     AI_INVALID_RESPONSE = "AI_INVALID_RESPONSE"
     AI_UNAVAILABLE = "AI_UNAVAILABLE"
+    AI_DISABLED = "AI_DISABLED"
     AI_TIMEOUT = "AI_TIMEOUT"
 
 
@@ -57,6 +58,7 @@ HTTP_STATUS: Mapping[ErrorCode, int] = {
     ErrorCode.INTERNAL_ERROR: 500,
     ErrorCode.AI_INVALID_RESPONSE: 502,
     ErrorCode.AI_UNAVAILABLE: 503,
+    ErrorCode.AI_DISABLED: 503,
     ErrorCode.AI_TIMEOUT: 504,
 }
 
@@ -78,6 +80,7 @@ DEFAULT_MESSAGES: Mapping[ErrorCode, str] = {
     ErrorCode.INTERNAL_ERROR: "Something went wrong. Please try again later.",
     ErrorCode.AI_INVALID_RESPONSE: "The AI returned an unusable answer. Please try again.",
     ErrorCode.AI_UNAVAILABLE: "The AI service is currently unavailable. Please try again later.",
+    ErrorCode.AI_DISABLED: "AI suggestions are currently turned off.",
     ErrorCode.AI_TIMEOUT: "The AI took too long to respond. Please try again.",
 }
 

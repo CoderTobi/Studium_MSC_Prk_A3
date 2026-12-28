@@ -90,6 +90,7 @@ class AITokenUsage(_HealthModel):
 
 
 class AIHealth(_HealthModel):
+    enabled: bool
     available: bool | None
     latency_ms: AILatency
     tokens: AITokenUsage

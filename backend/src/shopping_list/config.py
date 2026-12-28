@@ -93,6 +93,9 @@ class Settings:
     rate_limit_general_per_minute: int = 60
     rate_limit_ai_per_minute: int = 10
 
+    # Kill switch: no AI recommendations, Ollama is never contacted.
+    ai_disabled: bool = False
+
     # Ollama (runs on the host OS, outside of Docker)
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2"
@@ -134,6 +137,7 @@ class Settings:
             rate_limit_ai_per_minute=_get_positive_int(
                 env, "RATE_LIMIT_AI_PER_MINUTE", defaults.rate_limit_ai_per_minute
             ),
+            ai_disabled=_get_bool(env, "AI_DISABLED", defaults.ai_disabled),
             ollama_url=_get_http_url(env, "OLLAMA_URL", defaults.ollama_url),
             ollama_model=_get_str(env, "OLLAMA_MODEL", defaults.ollama_model)
             or defaults.ollama_model,

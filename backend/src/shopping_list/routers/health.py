@@ -18,18 +18,22 @@ def get_health(request: Request) -> HealthResponse:
 
     Always succeeds while the backend is running, even if Ollama is down: Docker and
     Cloud Run use it as health probe and could restart a working backend otherwise.
-    Public, so it must not contain the configuration, prompts or user data.
+    Public, so it must not contain prompts, user data or the configuration, except
+    whether AI recommendations are enabled: the frontend hides the AI feature otherwise.
     """
     state = request.app.state
     metrics: AIMetrics = state.ai_metrics
     availability: AvailabilityMonitor = state.ai_availability
 
+    enabled = not state.settings.ai_disabled
     snapshot = metrics.snapshot()
     error_rate = snapshot.error_rate
     return HealthResponse(
         uptime_seconds=int(time.monotonic() - state.started_at),
         ai=AIHealth(
-            available=availability.get(),
+            enabled=enabled,
+            # The check contacts Ollama, which must not happen while the AI is disabled.
+            available=availability.get() if enabled else False,
             latency_ms=AILatency(
                 last=_round_ms(snapshot.last_latency_ms),
                 average=_round_ms(snapshot.average_latency_ms),

@@ -16,6 +16,7 @@ def test_defaults_without_env():
     assert settings.rate_limit_general_per_minute == 60
     assert settings.rate_limit_ai_per_minute == 10
     assert settings.log_level == "INFO"
+    assert settings.ai_disabled is False
     assert settings.ollama_url == "http://localhost:11434"
     assert settings.ollama_model == "llama3.2"
     assert settings.ollama_timeout_seconds == 30
@@ -39,6 +40,7 @@ def test_all_values_parsed():
             "RATE_LIMIT_GENERAL_PER_MINUTE": "30",
             "RATE_LIMIT_AI_PER_MINUTE": "3",
             "LOG_LEVEL": "debug",
+            "AI_DISABLED": "true",
             "OLLAMA_URL": " http://host.docker.internal:11434/ ",
             "OLLAMA_MODEL": "qwen2.5:7b",
             "OLLAMA_TIMEOUT_SECONDS": "60",
@@ -55,6 +57,7 @@ def test_all_values_parsed():
         rate_limit_general_per_minute=30,
         rate_limit_ai_per_minute=3,
         log_level="DEBUG",
+        ai_disabled=True,
         ollama_url="http://host.docker.internal:11434",
         ollama_model="qwen2.5:7b",
         ollama_timeout_seconds=60,
@@ -86,10 +89,11 @@ def test_cors_list_may_be_empty():
     assert Settings.from_env({"CORS_ALLOWED_ORIGINS": ""}).cors_allowed_origins == ()
 
 
+@pytest.mark.parametrize("name", ["AUTH_DISABLED", "AI_DISABLED"])
 @pytest.mark.parametrize("raw", ["maybe", "2", "tru", "y"])
-def test_invalid_bool(raw):
-    with pytest.raises(ConfigError, match="AUTH_DISABLED"):
-        Settings.from_env({"AUTH_DISABLED": raw})
+def test_invalid_bool(name, raw):
+    with pytest.raises(ConfigError, match=name):
+        Settings.from_env({name: raw})
 
 
 @pytest.mark.parametrize(

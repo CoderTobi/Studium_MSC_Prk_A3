@@ -71,7 +71,9 @@ def create_app(
                 client.project,
                 settings.firestore_database,
             )
-        if isinstance(app.state.recommendation_service.ai_client, OllamaClient):
+        if settings.ai_disabled:
+            logger.warning("AI recommendations are disabled (AI_DISABLED=true)")
+        elif isinstance(app.state.recommendation_service.ai_client, OllamaClient):
             logger.info(
                 "Using Ollama at %s with model %r (timeout %ss, max output tokens %d, think %s)",
                 settings.ollama_url,
