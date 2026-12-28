@@ -72,7 +72,7 @@
 ### DB
 - Firestore
 ### Containerisation
-- 2 Containers (Backend, Frontend)
+- 3 Containers (Backend, Frontend, Dashboard)
 - Docker
 - Compose
 ### LLM
