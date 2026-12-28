@@ -148,7 +148,9 @@ paths:
         service is down (`ai.available` is `false` then), so that a failure of Ollama
         doesn't get a working backend restarted.
 
-        All metrics are totals over all users, kept in memory since the backend started.
+        The metrics cover all users and are kept in memory, so they reset when the backend
+        restarts. Tokens are totals since the start; the average latency and the error rate
+        cover the last 100 AI calls.
         The response deliberately says nothing about Firestore, the configuration (such as
         the model or URL of Ollama), prompts or individual users.
       security: []
@@ -738,7 +740,7 @@ components:
         uptimeSeconds:
           type: integer
           minimum: 0
-          description: Seconds since the backend started. All other metrics cover this period.
+          description: Seconds since the backend started.
         ai:
           $ref: "#/components/schemas/AIHealth"
 
@@ -771,7 +773,7 @@ components:
               description: Average of the last 100 calls.
         tokens:
           type: object
-          description: Tokens used by all AI calls, as reported by Ollama.
+          description: Tokens used by all AI calls since the backend started, as reported by Ollama.
           additionalProperties: false
           required: [prompt, output, total]
           properties:
@@ -789,8 +791,8 @@ components:
           minimum: 0
           maximum: 1
           description: |
-            Share of the AI calls that failed (Ollama unavailable, timeout or invalid
-            response). Prompts that the backend rejects never reach Ollama and don't
+            Share of the last 100 AI calls that failed (Ollama unavailable, timeout or
+            invalid response). Prompts that the backend rejects never reach Ollama and don't
             count. `null` if there was no call yet.
 
     ItemId:
