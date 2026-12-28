@@ -3,6 +3,7 @@ import pytest
 from tests.fakes import FakeAIClient
 
 EMPTY_AI = {
+    "enabled": True,
     "available": True,
     "latencyMs": {"last": None, "average": None},
     "tokens": {"prompt": 0, "output": 0, "total": 0},
@@ -36,6 +37,7 @@ def test_health_reports_metrics(make_client):
     metrics.record_call(None, failed=True)
     metrics.record_tokens(120, 34)
     assert client.get("/api/v1/health").json()["ai"] == {
+        "enabled": True,
         "available": True,
         "latencyMs": {"last": 201, "average": 151},
         "tokens": {"prompt": 120, "output": 34, "total": 154},

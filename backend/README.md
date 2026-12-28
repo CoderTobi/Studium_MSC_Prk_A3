@@ -74,7 +74,8 @@ even if Ollama is down, because Docker and Cloud Run use it as health probe.
 | Field | Meaning |
 |---|---|
 | `uptimeSeconds` | Seconds since the backend started |
-| `ai.available` | Ollama is reachable and has the model `OLLAMA_MODEL`. Checked at most every 10 s without running the model; `null` if there is no result yet |
+| `ai.enabled` | `false` if the AI is turned off with `AI_DISABLED=true`. The frontend shows the AI card only if this is `true` |
+| `ai.available` | Ollama is reachable and has the model `OLLAMA_MODEL`. Checked at most every 10 s without running the model; `null` if there is no result yet, `false` without a check if the AI is disabled |
 | `ai.latencyMs` | Duration of the last AI call and average of the last 100, including timeouts but not calls that Ollama refused or answered with an HTTP error |
 | `ai.tokens` | Prompt, output and total tokens of all AI calls since the backend started |
 | `ai.errorRate` | Share of the last 100 AI calls that failed (0 to 1) |
@@ -143,7 +144,8 @@ A release tag then triggers the **deployment** job to Cloud Run (service definit
 [`deploy/cloud-run.yaml`](deploy/cloud-run.yaml)). It waits for manual approval in the
 `production` environment. Since we run no Ollama in the cloud, it is a **dry run**: it
 checks the image, renders and validates the manifest (`deploy/validate_manifest.py`) and
-writes the commands it would run to the job summary. Setting the repository variable
+writes the commands it would run to the job summary. The repository variable
+`AI_DISABLED=true` deploys with the [AI kill switch](#ai-kill-switch) on. Setting the repository variable
 `DEPLOY_DRY_RUN=false` (plus the `GCP_*` variables and the secrets
 `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`) would deploy for real.
 
@@ -185,6 +187,7 @@ full list with defaults. The most important ones:
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated frontend origins |
 | `ITEM_LIMIT` | `200` | Max items per user |
 | `RATE_LIMIT_GENERAL_PER_MINUTE` / `RATE_LIMIT_AI_PER_MINUTE` | `60` / `10` | Per-user rate limits |
+| `AI_DISABLED` | `false` | `true` = [kill switch](#ai-kill-switch), no AI recommendations |
 | `OLLAMA_URL` | `http://localhost:11434` | Base URL of the Ollama server |
 | `OLLAMA_MODEL` | `llama3.2` | Model used for recommendations |
 | `OLLAMA_TIMEOUT_SECONDS` | `30` | Server-side timeout per model call |
@@ -248,3 +251,14 @@ Expected errors are raised as `ApiError(ErrorCode.X)` anywhere in that chain.
 
 Each model call logs the model and its token usage, for example
 `Ollama call: model=llama3.2 prompt_tokens=212 output_tokens=58 total_tokens=270 duration_ms=1843`.
+
+### AI kill switch
+
+`AI_DISABLED=true` turns the recommendations off. Restart the backend after changing it
+(with Compose: `docker compose up -d backend`). Then:
+
+- `POST /recommendations` answers `503 AI_DISABLED`, after authentication and rate limiting.
+- Ollama is never contacted, not even for the availability check.
+- `GET /health` reports `ai.enabled: false`, so the frontend hides the AI card and the
+  dashboard shows "Disabled" without an alarm.
+- The item endpoints don't change. Items that came from AI recommendations stay as they are.

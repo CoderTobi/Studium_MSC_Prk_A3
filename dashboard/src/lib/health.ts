@@ -2,7 +2,9 @@
 export interface Health {
 	uptimeSeconds: number;
 	ai: {
-		/** `null` if the backend has not checked it yet. */
+		/** `false` if the AI is turned off on purpose (`AI_DISABLED` in the backend). */
+		enabled: boolean;
+		/** `null` if the backend has not checked it yet, `false` if the AI is disabled. */
 		available: boolean | null;
 		/** `null` before the first AI call. */
 		latencyMs: { last: number | null; average: number | null };
@@ -27,8 +29,9 @@ const isNumberOrNull = (value: unknown) => value === null || isNumber(value);
 
 export function isHealth(value: unknown): value is Health {
 	if (!isRecord(value) || !isNumber(value.uptimeSeconds) || !isRecord(value.ai)) return false;
-	const { available, latencyMs, tokens, errorRate } = value.ai;
+	const { enabled, available, latencyMs, tokens, errorRate } = value.ai;
 	return (
+		typeof enabled === 'boolean' &&
 		(available === null || typeof available === 'boolean') &&
 		isRecord(latencyMs) &&
 		isNumberOrNull(latencyMs.last) &&

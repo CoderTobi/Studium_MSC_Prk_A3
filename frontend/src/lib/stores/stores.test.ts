@@ -184,6 +184,26 @@ describe('RecommendationsStore', () => {
 		expect(store.suggestions).toEqual([]);
 	});
 
+	it('is disabled once the backend answers AI_DISABLED', async () => {
+		const { api, store } = setup();
+		await store.request('pasta');
+		expect(store.disabled).toBe(false);
+		api.create.mockRejectedValueOnce(new ApiError({ code: 'AI_DISABLED', status: 503 }));
+
+		await store.request('pizza');
+
+		expect(store.disabled).toBe(true);
+	});
+
+	it('is not disabled by other errors', async () => {
+		const { api, store } = setup();
+		api.create.mockRejectedValueOnce(new ApiError({ code: 'AI_UNAVAILABLE', status: 503 }));
+
+		await store.request('pasta');
+
+		expect(store.disabled).toBe(false);
+	});
+
 	it('accepts only the selected suggestions and removes them', async () => {
 		const { addToList, store } = setup();
 		await store.request('pasta');

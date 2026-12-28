@@ -53,6 +53,10 @@ export class RecommendationsStore {
 	get requestError() {
 		return this.#requestError;
 	}
+	/** The backend turned the AI off (kill switch) while the page was open. */
+	get disabled(): boolean {
+		return this.#requestError?.code === 'AI_DISABLED';
+	}
 	/** Error of the last accept; the suggestions are kept so the user can retry. */
 	get acceptError() {
 		return this.#acceptError;

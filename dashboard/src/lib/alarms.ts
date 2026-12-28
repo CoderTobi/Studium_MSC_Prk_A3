@@ -13,7 +13,8 @@ export interface Alarms {
 
 export function findAlarms({ ai }: Health): Alarms {
 	const alarms: Alarms = {};
-	if (ai.available === false) {
+	// Turned off on purpose is not a failure.
+	if (ai.enabled && ai.available === false) {
 		alarms.available = 'The AI suggestion service is not available.';
 	}
 	if (ai.latencyMs.average !== null && ai.latencyMs.average > MAX_AVERAGE_LATENCY_MS) {

@@ -41,6 +41,12 @@
     - Option to disable thinking for thinking models
     - Option to disable authentication verification for testing and debugging
 
+## AI kill switch
+- The backend should have a configuration option to disable AI recommendations
+- If the AI recommendations are disabled in the backend, the frontend should not display the ai card and just act as a normal shopping list
+    - It doesn't matter that the app is still called "ai shopping list"
+    - AI items that are already in the shopping list of a user should not be altered and displayed as usual
+
 ## Logging
 - The Backend should log which model was used and how many tokens it burned
 - The Backend should not log the prompt or response by default

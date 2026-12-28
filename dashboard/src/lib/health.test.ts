@@ -6,6 +6,7 @@ function health(ai: Partial<Health['ai']> = {}): Health {
 	return {
 		uptimeSeconds: 60,
 		ai: {
+			enabled: true,
 			available: true,
 			latencyMs: { last: 1000, average: MAX_AVERAGE_LATENCY_MS },
 			tokens: { prompt: 10, output: 5, total: 15 },
@@ -22,6 +23,10 @@ describe('findAlarms', () => {
 		expect(findAlarms(health(noData))).toEqual({});
 	});
 
+	it('raises no alarm if the AI is disabled on purpose', () => {
+		expect(findAlarms(health({ enabled: false, available: false }))).toEqual({});
+	});
+
 	it('raises an alarm for every bad metric', () => {
 		const bad = health({
 			available: false,
@@ -35,5 +40,6 @@ describe('findAlarms', () => {
 it('isHealth rejects anything that does not match the API contract', () => {
 	expect(isHealth(health())).toBe(true);
 	expect(isHealth({ status: 'ok' })).toBe(false);
+	expect(isHealth({ ...health(), ai: { ...health().ai, enabled: undefined } })).toBe(false);
 	expect(isHealth({ ...health(), ai: { ...health().ai, errorRate: 'high' } })).toBe(false);
 });

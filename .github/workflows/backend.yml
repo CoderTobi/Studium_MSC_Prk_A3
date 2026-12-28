@@ -291,6 +291,7 @@ jobs:
       GCP_ARTIFACT_REPO: ${{ vars.GCP_ARTIFACT_REPO || 'backend' }}
       GCP_RUNTIME_SERVICE_ACCOUNT: ${{ vars.GCP_RUNTIME_SERVICE_ACCOUNT || 'shopping-list-backend@shopping-list-demo.iam.gserviceaccount.com' }}
       FRONTEND_ORIGIN: ${{ vars.FRONTEND_ORIGIN || 'https://shopping-list.example.com' }}
+      AI_DISABLED: ${{ vars.AI_DISABLED || 'false' }}
       OLLAMA_URL: ${{ vars.OLLAMA_URL || 'http://ollama.internal:11434' }}
       OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL || 'llama3.2' }}
     defaults:
@@ -325,7 +326,7 @@ jobs:
 
       - name: Render and validate the Cloud Run manifest
         run: |
-          envsubst '$GCP_PROJECT_ID $GCP_REGION $GCP_RUNTIME_SERVICE_ACCOUNT $FRONTEND_ORIGIN $OLLAMA_URL $OLLAMA_MODEL $REVISION_SUFFIX $IMAGE_REF' \
+          envsubst '$GCP_PROJECT_ID $GCP_REGION $GCP_RUNTIME_SERVICE_ACCOUNT $FRONTEND_ORIGIN $AI_DISABLED $OLLAMA_URL $OLLAMA_MODEL $REVISION_SUFFIX $IMAGE_REF' \
             < backend/deploy/cloud-run.yaml > "$RUNNER_TEMP/cloud-run.yaml"
           uv run --no-project --with pyyaml python backend/deploy/validate_manifest.py "$RUNNER_TEMP/cloud-run.yaml"
 

@@ -222,6 +222,22 @@ describe('endpoint functions', () => {
 		await expect(broken.items.list()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
 	});
 
+	it.each<[string, typeof fetch, boolean]>([
+		['enabled', async () => json(200, { status: 'ok', ai: { enabled: true } }), true],
+		['disabled', async () => json(200, { status: 'ok', ai: { enabled: false } }), false],
+		['missing in the response', async () => json(200, { status: 'ok' }), false],
+		['not a boolean', async () => json(200, { ai: { enabled: 'true' } }), false],
+		['an error response', async () => json(500, errorBody('INTERNAL_ERROR')), false],
+		['a network error', () => Promise.reject(new TypeError('Failed to fetch')), false]
+	])('isAiEnabled: %s', async (_case, fetchImpl, expected) => {
+		const fetchMock = vi.fn(fetchImpl);
+		const api = createApi({ baseUrl: BASE_URL, getToken: async () => null, fetch: fetchMock });
+
+		await expect(api.health.isAiEnabled()).resolves.toBe(expected);
+
+		expect(fetchMock.mock.calls[0][0]).toBe(`${BASE_URL}/health`);
+	});
+
 	it('encodes the item ID in the path', async () => {
 		const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
 		const api = createApi({ baseUrl: BASE_URL, getToken: async () => null, fetch: fetchMock });
