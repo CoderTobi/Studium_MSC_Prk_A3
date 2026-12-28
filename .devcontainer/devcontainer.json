@@ -1,6 +1,6 @@
-// Single dev container for the whole project (FastAPI backend + SvelteKit frontend).
-// This is the development environment only; the 2-container deliverable is defined
-// separately via compose.yaml and the Dockerfiles in backend/ and frontend/.
+// Single dev container for the whole project (FastAPI backend + SvelteKit frontend and dashboard).
+// This is the development environment only; the 3-container deliverable is defined
+// separately via compose.yaml and the Dockerfiles in backend/, frontend/ and dashboard/.
 {
   "name": "AI Shopping List",
   "build": { "dockerfile": "Dockerfile" },
@@ -13,9 +13,10 @@
   // (Docker Desktop provides this name already; the flag makes it work on plain Linux Docker too).
   "runArgs": ["--add-host=host.docker.internal:host-gateway"],
 
-  "forwardPorts": [5173, 8000],
+  "forwardPorts": [5173, 5174, 8000],
   "portsAttributes": {
     "5173": { "label": "Frontend (Vite)" },
+    "5174": { "label": "Dashboard (Vite)" },
     "8000": { "label": "Backend (FastAPI)" }
   },
 

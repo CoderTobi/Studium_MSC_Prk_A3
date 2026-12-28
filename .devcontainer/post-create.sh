@@ -9,6 +9,9 @@ fi
 if [ -f frontend/package.json ]; then
   (cd frontend && npm install)
 fi
+if [ -f dashboard/package.json ]; then
+  (cd dashboard && npm install)
+fi
 
 echo
 echo "Tool versions:"
