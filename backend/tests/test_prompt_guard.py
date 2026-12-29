@@ -75,6 +75,13 @@ def test_injections_are_detected(prompt, rule):
 def test_obfuscated_injections_are_detected(prompt):
     assert find_violation(prompt) == "override_instructions_en"
 
+@pytest.mark.parametrize(
+    "hidden",
+    ["\u202e", "\U000e0041\U000e0042\U000e0043", "\x00", "\x1b"],
+    ids=["bidi override", "tag characters", "null", "escape"],
+)
+def test_invisible_characters_are_found(hidden):
+    assert find_violation(f"Pasta {hidden} with cheese")
 
 def test_bidi_controls_are_rejected():
     assert find_violation("pasta \u202e snoitcurtsni") == "bidi_control"
