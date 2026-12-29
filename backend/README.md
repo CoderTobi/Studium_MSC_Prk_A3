@@ -159,6 +159,9 @@ changes to the source code (mutants) and checks whether a test fails.
   decorator, such as the endpoints in `routers/`.
 - `--keep-workdir` keeps the temporary copy. Run `mutmut browse` in it (with this `.venv`)
   to see which mutants survived.
+- 100 % is not reachable: some mutants don't change the behaviour. The ones that survive our
+  suite are listed and explained in
+  [`evaluation/surviving-mutants.md`](evaluation/surviving-mutants.md).
 
 ## Release
 On pushes to `develop`/`main` and on release tags (not on PRs) it is published to GHCR as
