@@ -29,6 +29,15 @@ def build_token(claims: Any) -> str:
     return f"{header}.{_b64(json.dumps(claims).encode())}.sig"
 
 
+def logged(caplog: pytest.LogCaptureFixture, name: str) -> list[tuple[str, str]]:
+    """``(level, message)`` of every record that ``get_logger(name)`` has logged."""
+    return [
+        (record.levelname, record.getMessage())
+        for record in caplog.records
+        if record.name == f"{LOGGER_NAME}.{name}"
+    ]
+
+
 @pytest.fixture
 def make_token() -> Callable[[Any], str]:
     return build_token
@@ -84,9 +93,14 @@ def client(make_client: ClientFactory) -> TestClient:
 
 
 @pytest.fixture
-def app_logs(caplog: pytest.LogCaptureFixture) -> Iterator[pytest.LogCaptureFixture]:
+def app_logs(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[pytest.LogCaptureFixture]:
     """``caplog`` for the app's loggers, which don't propagate to the root logger."""
     logger = logging.getLogger(LOGGER_NAME)
+    # Only configure_logging() turns this off. If no test has called it yet, every record
+    # would be captured twice.
+    monkeypatch.setattr(logger, "propagate", False)
     logger.addHandler(caplog.handler)
     caplog.set_level(logging.DEBUG, logger=LOGGER_NAME)
     try:

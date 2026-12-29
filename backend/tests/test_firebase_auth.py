@@ -35,6 +35,7 @@ from shopping_list.auth import (
 from shopping_list.config import ConfigError, Settings
 from shopping_list.errors import ApiError, ErrorCode
 from shopping_list.main import create_app
+from tests.conftest import logged
 from tests.fakes import FakeAIClient
 
 PROJECT_ID = "demo-shopping-list"
@@ -161,6 +162,23 @@ class TestValidTokens:
         claims = valid_claims(iat=now + CLOCK_SKEW_SECONDS - 3, auth_time=now)
         assert authenticator.authenticate(bearer(KEY.sign(claims))) == "alice-uid"
 
+    def test_auth_time_may_be_ahead_by_the_clock_skew(self, fetcher):
+        now = 5000
+        authenticator = FirebaseTokenAuthenticator(
+            PROJECT_ID, PublicKeyCache(fetcher), clock=lambda: now
+        )
+        latest = now + CLOCK_SKEW_SECONDS
+        token = KEY.sign(valid_claims(auth_time=latest))
+        assert authenticator.authenticate(bearer(token)) == "alice-uid"
+        assert_rejected(authenticator, bearer(KEY.sign(valid_claims(auth_time=latest + 1))))
+
+    def test_longest_allowed_token(self, authenticator, monkeypatch):
+        token = KEY.sign(valid_claims())
+        monkeypatch.setattr(auth_module, "_TOKEN_MAX_LENGTH", len(token))
+        assert authenticator.authenticate(bearer(token)) == "alice-uid"
+        monkeypatch.setattr(auth_module, "_TOKEN_MAX_LENGTH", len(token) - 1)
+        assert_rejected(authenticator, bearer(token))
+
     def test_keys_are_cached(self, authenticator, fetcher):
         for _ in range(3):
             authenticator.authenticate(bearer(KEY.sign(valid_claims())))
@@ -270,6 +288,47 @@ class TestRejectedTokens:
             assert part not in app_logs.text
 
 
+def with_header(header: dict[str, Any]) -> str:
+    """A valid token whose header is replaced."""
+    _, payload, signature = KEY.sign(valid_claims()).split(".")
+    return bearer(f"{b64(json.dumps(header).encode())}.{payload}.{signature}")
+
+
+class TestRejectionReasons:
+    """The log is the only place that says why a token was rejected."""
+
+    CHECK_FAILED = "signature, expiry or audience check failed"
+
+    # The headers are created in the test, because tokens would make the test IDs unstable.
+    @pytest.mark.parametrize(
+        ("make_header", "reason"),
+        [
+            (lambda: None, "no Authorization header"),
+            (lambda: bearer("x" * 9000), "token too long"),
+            (lambda: bearer("notatoken"), "malformed token"),
+            (lambda: with_header({"alg": "HS256", "kid": KEY.key_id}), "wrong algorithm"),
+            (lambda: with_header({"alg": "RS256"}), "no key ID"),
+            (lambda: with_header({"alg": "RS256", "kid": 1}), "no key ID"),
+            (lambda: with_header({"alg": "RS256", "kid": ""}), "no key ID"),
+            (lambda: bearer(OTHER_KEY.sign(valid_claims())), "unknown key ID"),
+            (
+                lambda: bearer(OTHER_KEY.sign(valid_claims(), key_id=KEY.key_id)),
+                f"{CHECK_FAILED} (MalformedError)",
+            ),
+            (lambda: bearer(KEY.sign(valid_claims(aud="x"))), f"{CHECK_FAILED} (InvalidValue)"),
+            (lambda: bearer(KEY.sign(valid_claims(iss="x"))), "wrong issuer"),
+            (
+                lambda: bearer(KEY.sign(valid_claims(auth_time=_DROP))),
+                "missing or future auth_time",
+            ),
+            (lambda: bearer(KEY.sign(valid_claims(sub="a/b"))), "missing or invalid sub"),
+        ],
+    )
+    def test_reason_is_logged(self, authenticator, app_logs, make_header, reason):
+        assert_rejected(authenticator, make_header())
+        assert ("INFO", f"Rejected ID token: {reason}") in logged(app_logs, "auth")
+
+
 class TestPublicKeyCache:
     def test_refetch_after_max_age(self, fetcher, clock):
         fetcher.max_age = 600
@@ -337,13 +396,33 @@ class TestPublicKeyCache:
         clock.now += 60
         fetcher.error = OSError("network down")
         assert keys.get(KEY.key_id) == KEY.cert_pem
-        assert "using the cached keys" in app_logs.text
+        assert logged(app_logs, "auth") == [
+            ("DEBUG", "Fetched 1 Firebase public keys"),
+            (
+                "WARNING",
+                "Could not fetch the Firebase public keys (OSError), using the cached keys",
+            ),
+        ]
+
+    def test_failed_first_fetch_is_logged(self, fetcher, clock, app_logs):
+        fetcher.error = OSError("network down")
+        with pytest.raises(ApiError):
+            PublicKeyCache(fetcher, clock=clock).get(KEY.key_id)
+        assert logged(app_logs, "auth") == [
+            ("WARNING", "Could not fetch the Firebase public keys (OSError)")
+        ]
 
 
 class FakeResponse(io.BytesIO):
     def __init__(self, body: bytes, cache_control: str | None) -> None:
         super().__init__(body)
         self.headers = {} if cache_control is None else {"Cache-Control": cache_control}
+        self.bytes_read = 0
+
+    def read(self, size: int | None = -1) -> bytes:
+        data = super().read(size)
+        self.bytes_read += len(data)
+        return data
 
 
 class TestFetchFirebaseCerts:
@@ -368,6 +447,7 @@ class TestFetchFirebaseCerts:
         assert fetch_firebase_certs() == ({"k": "PEM"}, 19302)
         [(request, timeout)] = requests
         assert request.full_url == auth_module.FIREBASE_CERTS_URL
+        assert request.get_header("Accept") == "application/json"
         assert timeout > 0
 
     def test_default_max_age(self, serve):
@@ -382,6 +462,29 @@ class TestFetchFirebaseCerts:
         serve(body)
         with pytest.raises(ValueError):
             fetch_firebase_certs()
+
+    def test_unexpected_format_is_named(self, serve):
+        serve(b"[]")
+        with pytest.raises(
+            ValueError, match=r"^Firebase public key response has an unexpected format$"
+        ):
+            fetch_firebase_certs()
+
+    def test_largest_allowed_response(self, serve):
+        overhead = len(json.dumps({"k": ""}))
+        certs = {"k": "x" * (auth_module._CERTS_MAX_BYTES - overhead)}
+        serve(json.dumps(certs).encode())
+        assert fetch_firebase_certs() == (certs, 3600)
+
+    def test_too_large_response_is_not_read_completely(self, monkeypatch):
+        response = FakeResponse(b"x" * 1_000_000, None)
+        monkeypatch.setattr(
+            auth_module.urllib.request, "urlopen", lambda request, timeout: response
+        )
+        with pytest.raises(ValueError, match=r"^Firebase public key response is too large$"):
+            fetch_firebase_certs()
+        # One byte more than allowed is enough to notice it.
+        assert response.bytes_read == auth_module._CERTS_MAX_BYTES + 1
 
 
 class TestOverHttp:
@@ -469,13 +572,20 @@ class TestBuildAuthenticator:
             raise DefaultCredentialsError("none")
 
         monkeypatch.setattr(google.auth, "default", no_credentials)
-        with pytest.raises(ConfigError, match="GOOGLE_CLOUD_PROJECT"):
+        with pytest.raises(ConfigError) as exc:
             create_app(Settings())
+        assert str(exc.value) == (
+            "Could not determine the Firebase project ID for token verification. Set "
+            "GOOGLE_CLOUD_PROJECT or GOOGLE_APPLICATION_CREDENTIALS."
+        )
 
     def test_credentials_without_project_refuse_to_start(self, monkeypatch):
         monkeypatch.setattr(google.auth, "default", lambda: (object(), None))
-        with pytest.raises(ConfigError, match="GOOGLE_CLOUD_PROJECT"):
+        with pytest.raises(ConfigError) as exc:
             create_app(Settings())
+        assert str(exc.value) == (
+            "The credentials don't name a Firebase project. Set GOOGLE_CLOUD_PROJECT."
+        )
 
     def test_startup_log_names_the_project(self, app_logs):
         app = create_app(

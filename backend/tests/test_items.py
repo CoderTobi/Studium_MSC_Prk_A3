@@ -200,6 +200,19 @@ class TestValidation:
         assert error["details"][0]["field"] == "name"
         assert names(client) == []
 
+    @pytest.mark.parametrize(
+        ("name", "issue"),
+        [
+            (" ", "must not be empty"),
+            ("a" * 101, "must be at most 100 characters long"),
+            ("a\x00b", "must not contain control characters"),
+        ],
+        ids=["empty", "too long", "control character"],
+    )
+    def test_issue_says_what_is_wrong_with_the_name(self, client, name, issue):
+        response = client.post(URL, json={"name": name})
+        assert error_of(response)["details"] == [{"field": "name", "issue": issue}]
+
     def test_name_is_required(self, client):
         response = client.post(URL, json={})
         assert response.status_code == 400

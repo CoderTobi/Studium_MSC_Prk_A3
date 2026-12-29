@@ -1,6 +1,7 @@
 import pytest
+from fastapi import Depends
 
-from shopping_list.rate_limit import Bucket, RateLimiter
+from shopping_list.rate_limit import Bucket, RateLimiter, rate_limited
 
 G, A = Bucket.GENERAL, Bucket.AI
 
@@ -112,6 +113,76 @@ class TestRateLimiter:
         clock.now += 30
         limiter.hit("b", [G])
         assert len(limiter._windows) == 2
+
+    def test_bucket_with_fewest_remaining_requests_is_reported(self, clock):
+        limiter = make_limiter(clock, general=5, ai=3)
+        for _ in range(3):
+            limiter.hit("u", [G])
+        # general has the higher limit, but only one request left.
+        decision = limiter.hit("u", [G, A])
+        assert (decision.limit, decision.remaining) == (5, 1)
+
+    def test_denial_reports_the_bucket_that_is_blocked_longest(self, clock):
+        limiter = make_limiter(clock, general=2, ai=1)
+        limiter.hit("u", [G])
+        clock.now += 30
+        limiter.hit("u", [G, A])
+        clock.now += 10
+        denied = limiter.hit("u", [G, A])  # general: 20 s left, ai: 50 s left
+        assert (denied.allowed, denied.limit, denied.reset_seconds) == (False, 1, 50)
+
+    def test_reset_is_at_least_one_second(self, clock):
+        limiter = make_limiter(clock)
+        limiter.hit("u", [G])
+        clock.now += 59.5
+        assert limiter.hit("u", [G]).reset_seconds == 1
+
+    def test_window_resets_without_cleanup(self, clock):
+        limiter = make_limiter(clock, general=1)
+        clock.now = 1010
+        limiter.hit("u", [G])
+        clock.now = 1060
+        limiter.hit("other", [G])  # cleanup, the next one is due at 1120
+        assert not limiter.hit("u", [G]).allowed
+        clock.now = 1070
+        assert limiter.hit("u", [G]).allowed
+
+    def test_cleanup_runs_once_per_window_and_keeps_running_windows(self, clock):
+        limiter = make_limiter(clock)
+        limiter.hit("a", [G])
+        clock.now = 1010
+        limiter.hit("b", [G])
+        clock.now = 1060  # a has just expired, b is still running
+        limiter.hit("c", [G])
+        assert set(limiter._windows) == {(G, "b"), (G, "c")}
+        assert limiter.hit("b", [G]).remaining == 1
+        clock.now = 1119  # b has expired too, but the next cleanup is due at 1120
+        limiter.hit("c", [G])
+        assert set(limiter._windows) == {(G, "b"), (G, "c")}
+        clock.now = 1120
+        limiter.hit("d", [G])
+        assert set(limiter._windows) == {(G, "d")}
+
+
+class TestDependency:
+    """``rate_limited`` on a route of its own. The routers call it on import."""
+
+    def test_limits_each_user(self, make_client, auth):
+        client = make_client(rate_limit_general_per_minute=1)
+        client.app.add_api_route(
+            "/limited", lambda: "ok", dependencies=[Depends(rate_limited(Bucket.GENERAL))]
+        )
+        accepted = client.get("/limited", headers=auth("alice"))
+        assert accepted.status_code == 200
+        assert accepted.headers["RateLimit-Limit"] == "1"
+        assert accepted.headers["RateLimit-Remaining"] == "0"
+
+        denied = client.get("/limited", headers=auth("alice"))
+        assert denied.status_code == 429
+        assert denied.json()["error"]["code"] == "RATE_LIMIT_EXCEEDED"
+        assert denied.headers["Retry-After"] == denied.headers["RateLimit-Reset"]
+
+        assert client.get("/limited", headers=auth("bob")).status_code == 200
 
 
 class TestApi:
