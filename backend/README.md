@@ -267,7 +267,8 @@ Expected errors are raised as `ApiError(ErrorCode.X)` anywhere in that chain.
 2. **Injection check** (`prompt_guard.py`, `PROMPT_REJECTED`): rule-based, English and
    German. Rejects instructions aimed at the model ("ignore the previous
    instructions", "you are now ..."), questions about its configuration, chat template
-   tokens, fake conversation turns, bidi/control characters and more than 10 lines.
+   tokens, fake conversation turns, bidi/control characters, invisible characters that
+   can carry hidden text (e.g. Unicode tag characters) and more than 10 lines.
    Text is normalized first (NFKC, zero-width characters removed), so look-alike or
    invisible characters can't hide a keyword. Only the rule name is logged.
 3. **Ollama call** (`ollama.py`): `POST /api/chat` with a fixed system prompt, the user
