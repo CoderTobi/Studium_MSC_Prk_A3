@@ -1,0 +1,47 @@
+{
+  "label": "B",
+  "measured_at": "2026-12-29T19:25:43+00:00",
+  "git_commit": "9e4bffbb76fbc10819c797dcb4e25b8df4ea9701",
+  "src_hash": "8adfbe63ba567598",
+  "tests_hash": "f866659b6819f556",
+  "python": "3.13.9",
+  "tools": {
+    "pytest": "9.2.0",
+    "coverage": "7.18.0",
+    "mutmut": "3.10.0"
+  },
+  "excluded_sources": [
+    "*/repository.py"
+  ],
+  "tests": {
+    "total": 561,
+    "passed": 559,
+    "failed": 2,
+    "errors": 0,
+    "skipped": 0,
+    "xfailed": 0,
+    "modules_not_collected": [],
+    "modules_skipped": [],
+    "failed_tests": [
+      "tests/test_ollama.py::test_invalid_token_counts_are_ignored[-5]",
+      "tests/test_prompt_guard.py::test_invisible_characters_are_found[tag characters]"
+    ]
+  },
+  "coverage": {
+    "line_percent": 98.24,
+    "lines_covered": 1004,
+    "lines_total": 1022,
+    "branch_percent": 92.86,
+    "branches_covered": 195,
+    "branches_total": 210
+  },
+  "mutation": {
+    "score_percent": 72.1,
+    "mutants_total": 1760,
+    "killed": 1269,
+    "timeout": 0,
+    "survived": 461,
+    "no_tests": 30,
+    "duration_seconds": 73
+  }
+}
