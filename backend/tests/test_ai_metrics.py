@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from shopping_list.ai_metrics import CALL_WINDOW, AIMetrics, AvailabilityMonitor
+from tests.conftest import logged
 
 
 class TestAIMetrics:
@@ -76,7 +77,34 @@ class TestAvailabilityMonitor:
             raise RuntimeError("boom")
 
         assert AvailabilityMonitor(check, max_wait_seconds=5).get() is False
-        assert "availability check of the AI service failed" in app_logs.text
+        assert ("ERROR", "The availability check of the AI service failed") in logged(
+            app_logs, "ai_metrics"
+        )
+
+    def test_only_changes_are_logged(self, app_logs):
+        results = [True, True, False, False, True]
+        threads = []
+
+        def check():
+            threads.append(threading.current_thread())
+            return results.pop(0)
+
+        monitor = AvailabilityMonitor(check, ttl_seconds=0, max_wait_seconds=5)
+        while results:
+            monitor.get()
+            threads[-1].join(5)  # the change is logged after get() was released
+        # The check of an earlier test may still be logging, so look only at our threads.
+        ours = {thread.name for thread in threads}
+        records = [record for record in app_logs.records if record.threadName in ours]
+        assert [(record.levelname, record.getMessage()) for record in records] == [
+            ("INFO", "The AI service is available"),
+            ("WARNING", "The AI service is not available"),
+            ("INFO", "The AI service is available"),
+        ]
+
+    def test_check_does_not_keep_the_process_alive(self):
+        monitor = AvailabilityMonitor(lambda: threading.current_thread().daemon, max_wait_seconds=5)
+        assert monitor.get() is True
 
     def test_slow_check_blocks_nobody_and_runs_once(self):
         release = threading.Event()

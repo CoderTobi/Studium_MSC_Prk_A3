@@ -78,6 +78,25 @@ class TestAuthenticator:
         payload = base64.urlsafe_b64encode(json.dumps({"sub": "alice"}).encode()).decode()
         assert self.authenticator.authenticate(f"Bearer h.{payload}.s") == "alice"
 
+    @pytest.mark.parametrize("length", range(1, 13))
+    def test_every_payload_length_is_decoded(self, length):
+        # Base64 without padding: the backend has to add the right number of "=".
+        uid = "a" * length
+        assert self.authenticator.authenticate(f"Bearer {self.token({'sub': uid})}") == uid
+
+    def test_several_spaces_after_the_scheme(self):
+        assert self.authenticator.authenticate(f"Bearer   {self.token({'sub': 'a'})}") == "a"
+
+    @pytest.mark.parametrize("scheme", ["Basic", "Token"])
+    def test_valid_token_with_wrong_scheme(self, scheme):
+        self.assert_unauthenticated(f"{scheme} {self.token({'sub': 'alice'})}")
+
+    def test_incomplete_payload_is_not_repaired(self):
+        # 22 Base64 characters plus an invalid one, which the decoder skips.
+        payload = b64(b'{"sub": "abcde"}')
+        assert len(payload) == 22
+        self.assert_unauthenticated(f"Bearer h.!{payload}.s")
+
     @pytest.mark.parametrize(
         "header",
         [

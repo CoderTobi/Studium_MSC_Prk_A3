@@ -20,6 +20,8 @@ def test_defaults_without_env():
     assert settings.ollama_url == "http://localhost:11434"
     assert settings.ollama_model == "llama3.2"
     assert settings.ollama_timeout_seconds == 30
+    assert settings.ollama_max_output_tokens == 2048
+    assert settings.ollama_think is None
 
 
 def test_reads_os_environ_by_default(monkeypatch):
@@ -44,6 +46,8 @@ def test_all_values_parsed():
             "OLLAMA_URL": " http://host.docker.internal:11434/ ",
             "OLLAMA_MODEL": "qwen2.5:7b",
             "OLLAMA_TIMEOUT_SECONDS": "60",
+            "OLLAMA_MAX_OUTPUT_TOKENS": "4096",
+            "OLLAMA_THINK": "false",
         }
     )
     assert settings == Settings(
@@ -61,6 +65,8 @@ def test_all_values_parsed():
         ollama_url="http://host.docker.internal:11434",
         ollama_model="qwen2.5:7b",
         ollama_timeout_seconds=60,
+        ollama_max_output_tokens=4096,
+        ollama_think=False,
     )
 
 
@@ -76,8 +82,22 @@ def test_false_values(raw):
 
 @pytest.mark.parametrize("raw", ["", "  "])
 def test_blank_values_use_default(raw):
-    settings = Settings.from_env({"AUTH_DISABLED": raw, "ITEM_LIMIT": raw, "LOG_LEVEL": raw})
-    assert settings == Settings()
+    names = ["AUTH_DISABLED", "GOOGLE_CLOUD_PROJECT", "ITEM_LIMIT", "OLLAMA_THINK", "LOG_LEVEL"]
+    assert Settings.from_env(dict.fromkeys(names, raw)) == Settings()
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("true", True), ("false", False)])
+def test_ollama_think(raw, expected):
+    assert Settings.from_env({"OLLAMA_THINK": raw}).ollama_think is expected
+
+
+def test_smallest_positive_int():
+    assert Settings.from_env({"ITEM_LIMIT": "1"}).item_limit == 1
+
+
+@pytest.mark.parametrize("level", ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"])
+def test_valid_log_levels(level):
+    assert Settings.from_env({"LOG_LEVEL": level}).log_level == level
 
 
 def test_cors_list_ignores_empty_parts():
@@ -89,7 +109,7 @@ def test_cors_list_may_be_empty():
     assert Settings.from_env({"CORS_ALLOWED_ORIGINS": ""}).cors_allowed_origins == ()
 
 
-@pytest.mark.parametrize("name", ["AUTH_DISABLED", "AI_DISABLED"])
+@pytest.mark.parametrize("name", ["AUTH_DISABLED", "AI_DISABLED", "OLLAMA_THINK"])
 @pytest.mark.parametrize("raw", ["maybe", "2", "tru", "y"])
 def test_invalid_bool(name, raw):
     with pytest.raises(ConfigError, match=name):
@@ -105,6 +125,7 @@ def test_invalid_bool(name, raw):
         "RATE_LIMIT_GENERAL_PER_MINUTE",
         "RATE_LIMIT_AI_PER_MINUTE",
         "OLLAMA_TIMEOUT_SECONDS",
+        "OLLAMA_MAX_OUTPUT_TOKENS",
     ],
 )
 @pytest.mark.parametrize("raw", ["abc", "1.5", "0", "-1"])
@@ -135,9 +156,10 @@ def test_invalid_ollama_url(raw):
         Settings.from_env({"OLLAMA_URL": raw})
 
 
-def test_https_ollama_url_with_path():
-    settings = Settings.from_env({"OLLAMA_URL": "https://ollama.example/proxy/"})
-    assert settings.ollama_url == "https://ollama.example/proxy"
+@pytest.mark.parametrize("path", ["proxy", "PROXY-X"])
+def test_https_ollama_url_with_path(path):
+    settings = Settings.from_env({"OLLAMA_URL": f"https://ollama.example/{path}/"})
+    assert settings.ollama_url == f"https://ollama.example/{path}"
 
 
 def test_settings_are_immutable():

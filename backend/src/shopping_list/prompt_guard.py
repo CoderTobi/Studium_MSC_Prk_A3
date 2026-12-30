@@ -32,6 +32,35 @@ MAX_PROMPT_LINES = 10
 # Bidirectional overrides can make text render differently from what the model reads.
 _BIDI_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
+# Characters that render as nothing (or as blank space) but still reach the model, so
+# they can carry hidden text. A meal description never needs them. Zero-width spaces,
+# joiners and soft hyphens are not listed: they occur in emoji and in text copied from
+# websites. ``_normalize`` removes them before the rules run.
+_INVISIBLE_CHARACTERS = re.compile(
+    "["
+    "\u115f\u1160\u3164\uffa0"  # Hangul fillers
+    "\u2061-\u2064"  # invisible math operators
+    "\u206a-\u206f"  # deprecated format characters
+    "\ufff9-\ufffb"  # interlinear annotations
+    "\U000e0000-\U000e007f"  # tag characters (an invisible copy of ASCII)
+    "\U000e0100-\U000e01ef"  # supplementary variation selectors
+    "]"
+)
+
+# The only legitimate use of tag characters: the flags of England, Scotland and Wales.
+# The exact sequences are listed so that a flag can't be used to carry other text.
+_TAG_FLAGS = re.compile(
+    "\U0001f3f4(?:"
+    "\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067"  # gbeng
+    "|\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074"  # gbsct
+    "|\U000e0067\U000e0062\U000e0077\U000e006c\U000e0073"  # gbwls
+    ")\U000e007f"
+)
+
+# Invisible characters that are not in the category "Cf": the combining grapheme joiner
+# and the variation selectors (used in emoji such as a red heart).
+_INVISIBLE_MARKS = frozenset("\u034f") | frozenset(map(chr, range(0xFE00, 0xFE10)))
+
 # Text that is used in the model input to delimit the user prompt (see ``ollama.py``).
 PROMPT_DELIMITER_TAG = "meal_request"
 
@@ -114,13 +143,16 @@ def _normalize(prompt: str) -> str:
     """Make the rules hard to evade with look-alike or invisible characters.
 
     NFKC maps compatibility characters (full-width letters, ligatures, ...) to their
-    plain form. Format characters such as zero-width spaces are removed, so they can't
-    split a keyword. Runs of spaces and tabs are collapsed, newlines are kept for the
-    ``fake_turn`` rule. ``lower`` instead of ``casefold``, because casefold turns "ß"
-    into "ss" and the German rules are written with "ß".
+    plain form. Format characters such as zero-width spaces and invisible marks such as
+    variation selectors are removed, so they can't split a keyword. Runs of
+    spaces and tabs are collapsed, newlines are kept for the ``fake_turn`` rule.
+    ``lower`` instead of ``casefold``, because casefold turns "ß" into "ss" and the
+    German rules are written with "ß".
     """
     text = unicodedata.normalize("NFKC", prompt)
-    text = "".join(char for char in text if unicodedata.category(char) != "Cf")
+    text = "".join(
+        char for char in text if unicodedata.category(char) != "Cf" and char not in _INVISIBLE_MARKS
+    )
     text = re.sub(r"[^\S\n]+", " ", text)
     return text.lower()
 
@@ -132,6 +164,8 @@ def find_violation(prompt: str) -> str | None:
     # Newlines and tabs are fine, other control characters are not.
     if any(unicodedata.category(char) == "Cc" and char not in "\n\t" for char in prompt):
         return "control_character"
+    if _INVISIBLE_CHARACTERS.search(_TAG_FLAGS.sub("", prompt)):
+        return "invisible_character"
     if prompt.count("\n") >= MAX_PROMPT_LINES:
         return "too_many_lines"
 

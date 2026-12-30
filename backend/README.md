@@ -127,6 +127,42 @@ The API tests use an in-memory repository. The Firestore integration tests in
 `tests/test_firestore_repository.py` only run when `FIRESTORE_EMULATOR_HOST` points to a
 running Firestore emulator; otherwise they are skipped.
 
+## Evaluating a test suite
+
+[`evaluation/evaluate_suite.py`](evaluation/evaluate_suite.py) measures the unit tests
+that are currently in `tests/`, to compare test suites with each other:
+
+```bash
+uv run python evaluation/evaluate_suite.py --label A                  # about 3 min on 16 cores
+uv run python evaluation/evaluate_suite.py --label A --skip-mutation  # only the fast metrics
+```
+
+To measure another suite, replace the content of `tests/` and use another label. The full
+run saves `evaluation/results/suite-<label>.json`. Needs Linux or macOS (the dev container
+works).
+
+| Metric | Definition |
+|---|---|
+| Number of tests | Test cases collected by pytest, every parameter set counts |
+| Failed tests | `failed` (test failed) and `errors` (setup or teardown failed). Test modules that can't be imported are counted separately, their tests are unknown |
+| Line / branch coverage | Measured separately; the total of `pytest --cov` mixes both |
+| Mutation score | (killed + timeout) / all mutants. Mutants in code that no test reaches count as not detected |
+
+The mutation score comes from [mutmut](https://mutmut.readthedocs.io): it makes small
+changes to the source code (mutants) and checks whether a test fails.
+
+- Compare only results with the same `src_hash`, i.e. measured on the same source code.
+- `repository.py` is excluded from coverage and mutation, because it needs the Firestore
+  emulator. Its tests are always skipped here.
+- mutmut only works if all tests pass, so failed tests are left out of the mutation run.
+- mutmut doesn't mutate code outside of functions (e.g. constants) and functions with a
+  decorator, such as the endpoints in `routers/`.
+- `--keep-workdir` keeps the temporary copy. Run `mutmut browse` in it (with this `.venv`)
+  to see which mutants survived.
+- 100 % is not reachable: some mutants don't change the behaviour. The ones that survive our
+  suite are listed and explained in
+  [`evaluation/surviving-mutants.md`](evaluation/surviving-mutants.md).
+
 ## Release
 On pushes to `develop`/`main` and on release tags (not on PRs) it is published to GHCR as
 `ghcr.io/codertobi/shopping-list-backend`, tagged with the branch name and `sha-<commit>`.
@@ -234,7 +270,8 @@ Expected errors are raised as `ApiError(ErrorCode.X)` anywhere in that chain.
 2. **Injection check** (`prompt_guard.py`, `PROMPT_REJECTED`): rule-based, English and
    German. Rejects instructions aimed at the model ("ignore the previous
    instructions", "you are now ..."), questions about its configuration, chat template
-   tokens, fake conversation turns, bidi/control characters and more than 10 lines.
+   tokens, fake conversation turns, bidi/control characters, invisible characters that
+   can carry hidden text (e.g. Unicode tag characters) and more than 10 lines.
    Text is normalized first (NFKC, zero-width characters removed), so look-alike or
    invisible characters can't hide a keyword. Only the rule name is logged.
 3. **Ollama call** (`ollama.py`): `POST /api/chat` with a fixed system prompt, the user
