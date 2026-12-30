@@ -20,6 +20,7 @@ const API_ERROR_CODES: Record<ErrorCode, true> = {
 	INTERNAL_ERROR: true,
 	AI_INVALID_RESPONSE: true,
 	AI_UNAVAILABLE: true,
+	AI_DISABLED: true,
 	AI_TIMEOUT: true
 };
 

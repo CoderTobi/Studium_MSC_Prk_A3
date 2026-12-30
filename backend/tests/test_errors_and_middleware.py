@@ -1,12 +1,31 @@
 import asyncio
+import json
+import re
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
+from fastapi import APIRouter
 from fastapi.testclient import TestClient
+from starlette.exceptions import HTTPException
 
 from shopping_list.config import Settings
-from shopping_list.errors import ApiError, field_errors
+from shopping_list.errors import (
+    ApiError,
+    ErrorCode,
+    RouteMethodIndex,
+    error_response,
+    field_errors,
+)
 from shopping_list.main import create_app
-from shopping_list.middleware import BodySizeLimitMiddleware
+from shopping_list.middleware import (
+    BodySizeLimitMiddleware,
+    ErrorGuardMiddleware,
+    RequestContextMiddleware,
+)
+from shopping_list.rate_limit import STATE_KEY, RateLimitDecision
+from shopping_list.request_context import current_request_id
+from tests.conftest import logged
 from tests.fakes import InMemoryItemRepository
 
 ORIGIN = "http://localhost:5173"
@@ -22,7 +41,64 @@ def assert_error(response, status, code):
     return error
 
 
+START = {"type": "http.response.start", "status": 200, "headers": []}
+BODY = {"type": "http.response.body", "body": b"ok"}
+
+
+def http_scope(**extra: Any) -> dict[str, Any]:
+    return {"type": "http", "method": "GET", "path": "/x", "headers": [], **extra}
+
+
+async def no_receive():
+    raise AssertionError("the body must not be read")
+
+
+class SentMessages(list):
+    """An ASGI ``send`` that remembers the messages."""
+
+    async def __call__(self, message):
+        self.append(message)
+
+
+class TestApiError:
+    def test_is_named_after_its_code(self):
+        # That is what a traceback shows.
+        assert str(ApiError(ErrorCode.ITEM_NOT_FOUND)) == "ITEM_NOT_FOUND"
+
+    def test_headers_reach_the_response(self, client):
+        def fail():
+            raise ApiError(ErrorCode.ITEM_NOT_FOUND, headers={"X-Extra": "1"})
+
+        client.app.add_api_route("/fail", fail)
+        response = client.get("/fail")
+        assert_error(response, 404, "ITEM_NOT_FOUND")
+        assert response.headers["X-Extra"] == "1"
+
+    @pytest.mark.parametrize(
+        ("code", "seconds"), [(ErrorCode.AI_TIMEOUT, 5), (ErrorCode.RATE_LIMIT_EXCEEDED, None)]
+    )
+    def test_no_retry_after(self, code, seconds):
+        response = error_response(code, retry_after_seconds=seconds)
+        assert "Retry-After" not in response.headers
+        assert "retryAfterSeconds" not in json.loads(response.body)["error"]
+
+
 class TestFrameworkErrors:
+    def test_unmapped_http_status_is_an_internal_error(self, client, app_logs):
+        def teapot():
+            raise HTTPException(418)
+
+        client.app.add_api_route("/teapot", teapot)
+        assert_error(client.get("/teapot"), 500, "INTERNAL_ERROR")
+        # Handled on purpose, not by ErrorGuardMiddleware after a crash in the handler.
+        assert [level for level, _ in logged(app_logs, "http")] == ["INFO"]
+
+    def test_allowed_methods_ignore_websocket_routes(self):
+        router = APIRouter()
+        router.add_api_route("/x", lambda: None, methods=["GET"])
+        router.add_api_websocket_route("/x", lambda: None)
+        assert RouteMethodIndex("/api", [router]).allowed_methods("/api/x") == "GET"
+
     def test_unknown_route(self, client):
         assert_error(client.get("/nope"), 404, "NOT_FOUND")
 
@@ -47,6 +123,11 @@ class TestFrameworkErrors:
     def test_trailing_slash_is_not_redirected(self, client, path):
         response = client.get(path, follow_redirects=False)
         assert_error(response, 404, "NOT_FOUND")
+
+    def test_title_and_version_are_the_ones_of_the_contract(self, client):
+        # ``info`` in api/openapi.yaml
+        assert client.app.title == "AI Supported Shopping List API"
+        assert client.app.version == "1.0.0"
 
     def test_no_openapi_or_docs_served(self, client):
         for path in ("/openapi.json", "/docs", "/redoc"):
@@ -82,6 +163,23 @@ class TestBodySize:
         client = make_client(max_body_bytes=100)
         response = client.post(self.URL, json={"name": "a" * 99, "source": "manual"})
         assert_error(response, 413, "PAYLOAD_TOO_LARGE")
+
+    def test_content_length_is_checked_before_the_body_is_read(self):
+        async def app(scope, receive, send):
+            raise AssertionError("must not be called")
+
+        sent = SentMessages()
+        scope = http_scope(headers=[(b"content-length", b"11")])
+        asyncio.run(BodySizeLimitMiddleware(app, max_bytes=10)(scope, no_receive, sent))
+        assert sent[0]["status"] == 413
+
+    def test_largest_allowed_body(self, make_client):
+        client = make_client(max_body_bytes=100)
+        headers = {"Content-Type": "application/json"}
+        body = b'{"name":"a"}'.ljust(100)
+        assert client.post(self.URL, content=body, headers=headers).status_code == 201
+        streamed = client.post(self.URL, content=iter([body[:50], body[50:]]), headers=headers)
+        assert streamed.status_code == 201
 
     def test_small_body_is_fine(self, make_client):
         client = make_client(max_body_bytes=100)
@@ -187,6 +285,21 @@ class TestInternalError:
         assert_error(response, 500, "INTERNAL_ERROR")
         assert "secret-host" not in response.text
 
+    def test_500_is_logged(self, boom_client, app_logs):
+        boom_client.get("/boom")
+        assert ("ERROR", "Unhandled error while processing the request") in logged(app_logs, "http")
+
+    def test_failure_after_the_response_started(self):
+        async def app(scope, receive, send):
+            await send(START)
+            raise RuntimeError("boom")
+
+        # A second response can't be sent any more; the server has to close the connection.
+        sent = SentMessages()
+        with pytest.raises(RuntimeError, match="boom"):
+            asyncio.run(ErrorGuardMiddleware(app)(http_scope(), no_receive, sent))
+        assert sent == [START]
+
     def test_app_keeps_working_after_a_500(self, boom_client):
         boom_client.get("/boom")
         assert boom_client.get("/api/v1/health").status_code == 200
@@ -219,6 +332,68 @@ class TestRequestId:
         assert set(error) <= {"code", "message", "requestId", "details", "retryAfterSeconds"}
         assert len(error["requestId"]) <= 64
 
+    def test_id_is_only_set_during_the_request(self):
+        seen = []
+
+        async def app(scope, receive, send):
+            seen.append(current_request_id())
+
+        async def run():
+            await RequestContextMiddleware(app)(http_scope(), no_receive, SentMessages())
+            seen.append(current_request_id())
+
+        asyncio.run(run())
+        assert seen[0] != "-"
+        assert seen[1] == "-"
+
+
+class TestAccessLog:
+    def test_request_is_logged(self, client, app_logs):
+        client.get("/api/v1/nope?secret=1")
+        [(level, message)] = logged(app_logs, "http")
+        assert level == "INFO"
+        assert re.fullmatch(r"GET /api/v1/nope -> 404 \(\d+\.\d ms\)", message)
+
+    def test_path_cannot_break_the_log_format(self, client, app_logs):
+        client.get("/a%0AINFO%1B[31m forged")
+        [(_, message)] = logged(app_logs, "http")
+        assert message.startswith("GET /a?INFO?[31m forged -> 404 ")
+
+    def test_long_path_is_cut(self, client, app_logs):
+        client.get("/" + "a" * 300)
+        [(_, message)] = logged(app_logs, "http")
+        assert message.startswith(f"GET /{'a' * 199} -> 404 ")
+
+    def test_duration(self, app_logs, monkeypatch):
+        clock = SimpleNamespace(perf_counter=iter([10.0, 12.0]).__next__)
+        monkeypatch.setattr("shopping_list.middleware.time", clock)
+
+        async def app(scope, receive, send):
+            await send(START)
+            await send(BODY)
+
+        asyncio.run(RequestContextMiddleware(app)(http_scope(), no_receive, SentMessages()))
+        assert logged(app_logs, "http") == [("INFO", "GET /x -> 200 (2000.0 ms)")]
+
+    def test_failure_without_response_is_logged_as_500(self, app_logs):
+        async def app(scope, receive, send):
+            raise RuntimeError("boom")
+
+        with pytest.raises(RuntimeError, match="boom"):
+            asyncio.run(RequestContextMiddleware(app)(http_scope(), no_receive, SentMessages()))
+        [(_, message)] = logged(app_logs, "http")
+        assert message.startswith("GET /x -> 500 ")
+
+    def test_server_without_request_state(self):
+        # "state" is optional in ASGI. The rate limiter stores its decision there.
+        async def app(scope, receive, send):
+            scope["state"][STATE_KEY] = RateLimitDecision(True, 5, 4, 60)
+            await send(START)
+
+        sent = SentMessages()
+        asyncio.run(RequestContextMiddleware(app)(http_scope(), no_receive, sent))
+        assert (b"ratelimit-remaining", b"4") in sent[0]["headers"]
+
 
 class TestCors:
     URL = "/api/v1/items"
@@ -239,12 +414,15 @@ class TestCors:
         assert response.content == b""
         assert response.headers["access-control-allow-origin"] == ORIGIN
         assert "POST" in response.headers["access-control-allow-methods"]
-        allow_headers = response.headers["access-control-allow-headers"].lower()
-        assert "authorization" in allow_headers
-        assert "content-type" in allow_headers
+        allow_headers = response.headers["access-control-allow-headers"].lower().split(", ")
+        # Besides ours only the ones that every browser may send without asking.
+        safelisted = {"accept", "accept-language", "content-language"}
+        assert set(allow_headers) == {"authorization", "content-type"} | safelisted
+        assert response.headers["access-control-max-age"] == "600"
 
-    def test_delete_is_allowed(self, client):
-        assert self.preflight(client, ORIGIN, "DELETE").status_code == 204
+    @pytest.mark.parametrize("method", ["GET", "POST", "DELETE"])
+    def test_allowed_methods(self, client, method):
+        assert self.preflight(client, ORIGIN, method).status_code == 204
 
     def test_disallowed_method(self, client):
         response = self.preflight(client, ORIGIN, "PUT")
@@ -252,7 +430,8 @@ class TestCors:
 
     def test_disallowed_origin(self, client):
         response = self.preflight(client, "https://evil.example")
-        assert_error(response, 400, "VALIDATION_ERROR")
+        error = assert_error(response, 400, "VALIDATION_ERROR")
+        assert error["message"] == "This cross-origin request is not allowed."
         assert "access-control-allow-origin" not in response.headers
 
     def test_configured_origins(self, make_client):
@@ -306,6 +485,9 @@ class TestFieldErrors:
     @pytest.mark.parametrize("loc", [(), ("body",)])
     def test_empty_location_is_body(self, loc):
         assert field_errors([{"loc": loc, "msg": "m"}])[0]["field"] == "body"
+
+    def test_missing_location_and_message(self):
+        assert field_errors([{}]) == [{"field": "body", "issue": "is invalid"}]
 
     def test_value_error_prefix_removed(self):
         errors = [{"loc": ("name",), "msg": "Value error, must not be empty"}]

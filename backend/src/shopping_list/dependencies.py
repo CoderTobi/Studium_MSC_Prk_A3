@@ -43,6 +43,9 @@ def get_repository(request: Request) -> ItemRepository:
 
 
 def get_recommendation_service(request: Request) -> RecommendationService:
+    """The only way to the model, so this is where the kill switch (``AI_DISABLED``) applies."""
+    if request.app.state.settings.ai_disabled:
+        raise ApiError(ErrorCode.AI_DISABLED)
     return request.app.state.recommendation_service
 
 

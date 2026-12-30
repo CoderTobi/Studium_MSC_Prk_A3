@@ -41,9 +41,28 @@
     - Option to disable thinking for thinking models
     - Option to disable authentication verification for testing and debugging
 
+## AI kill switch
+- The backend should have a configuration option to disable AI recommendations
+- If the AI recommendations are disabled in the backend, the frontend should not display the ai card and just act as a normal shopping list
+    - It doesn't matter that the app is still called "ai shopping list"
+    - AI items that are already in the shopping list of a user should not be altered and displayed as usual
+
 ## Logging
 - The Backend should log which model was used and how many tokens it burned
 - The Backend should not log the prompt or response by default
+
+## Health-Endpoint
+- The backend needs a `/health` endpoint
+- The response must include these metrics:
+    - The latency of the AI calls
+    - The token usage of the AI calls
+    - The availability of the AI suggestion service
+    - up to 2 additional metrics that make sense and are easy to implement
+
+## Dashboard
+- Very basic and functional UI (Nothing to fancy)
+- Visualzies the metrics from the health endpoint
+- Displays an alarm if a metric is bad
 
 ## Tech Stack
 - keep dependecies as low as possible
@@ -59,7 +78,7 @@
 ### DB
 - Firestore
 ### Containerisation
-- 2 Containers (Backend, Frontend)
+- 3 Containers (Backend, Frontend, Dashboard)
 - Docker
 - Compose
 ### LLM
@@ -68,7 +87,6 @@
 
 
 ## Other
-- The prototype in `/prototype` must be ignored and not used as reference
 - AI agents like claude must ignore the `.drawio` files 
 - API Keys and secrets must never be tracked by git and should live in seprate files
 - Beware of emudhra certificate incident

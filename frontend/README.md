@@ -95,7 +95,7 @@ src/
 │   │   ├── client.ts          fetch wrapper: base URL, token, timeouts, error parsing
 │   │   ├── errors.ts          ApiError + client-side error codes
 │   │   ├── validate.ts        runtime checks of successful responses
-│   │   ├── items.ts, recommendations.ts   one function per endpoint
+│   │   ├── health.ts, items.ts, recommendations.ts   one function per endpoint
 │   │   └── limits.ts          API limits for instant feedback in forms
 │   ├── auth/                  AuthService interface, Firebase + debug implementation
 │   ├── services.ts            composition root: creates auth + api and wires them
@@ -105,6 +105,7 @@ src/
 └── routes/
     ├── +layout.ts             ssr = false, restores the session
     ├── (app)/                 everything that needs a signed-in user (route guard)
+    │   ├── +page.ts           asks the backend whether the AI is enabled
     │   └── +page.svelte       shopping list + AI panel
     ├── login/                 sign-in page (one form per auth mode)
     ├── impressum/             legal notice (public)
@@ -132,6 +133,11 @@ Imports inside the app use the `#lib/…` subpath import (SvelteKit 3's replacem
 
 - Suggestions are shown in a violet, dashed "AI suggestions" panel with an AI badge,
   and accepted items keep an AI badge in the list (`source: ai_recommendation`).
+- The AI card is only shown if the backend reports `ai.enabled: true` in `GET /health`,
+  which is checked before the page is shown. With the backend's kill switch
+  (`AI_DISABLED=true`), or if there is no answer within 3 s, the app is a plain shopping
+  list. If the AI is turned off while the page is open, the card disappears with the next
+  prompt (`AI_DISABLED`). Accepted AI items are not affected.
 - A note that AI may make mistakes is always visible in the AI panel. Together with
   suggestions, the backend's `disclaimer` text is shown.
 - Accepting sends all selected suggestions in one atomic `POST /items/batch`.

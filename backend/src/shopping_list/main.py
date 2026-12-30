@@ -5,11 +5,13 @@ Run with::
     uv run --env-file .env uvicorn shopping_list.main:create_app --factory
 """
 
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from shopping_list.ai_metrics import AIMetrics, AvailabilityMonitor
 from shopping_list.auth import Authenticator, FirebaseTokenAuthenticator, build_authenticator
 from shopping_list.config import Settings
 from shopping_list.errors import RouteMethodIndex, register_exception_handlers
@@ -69,7 +71,9 @@ def create_app(
                 client.project,
                 settings.firestore_database,
             )
-        if isinstance(app.state.recommendation_service.ai_client, OllamaClient):
+        if settings.ai_disabled:
+            logger.warning("AI recommendations are disabled (AI_DISABLED=true)")
+        elif isinstance(app.state.recommendation_service.ai_client, OllamaClient):
             logger.info(
                 "Using Ollama at %s with model %r (timeout %ss, max output tokens %d, think %s)",
                 settings.ollama_url,
@@ -92,6 +96,7 @@ def create_app(
         redirect_slashes=False,
     )
 
+    app.state.started_at = time.monotonic()
     app.state.settings = settings
     app.state.authenticator = authenticator
     app.state.repository = repository
@@ -101,6 +106,7 @@ def create_app(
             Bucket.AI: settings.rate_limit_ai_per_minute,
         }
     )
+    app.state.ai_metrics = AIMetrics()
     if ai_client is None:
         ai_client = OllamaClient(
             settings.ollama_url,
@@ -108,7 +114,9 @@ def create_app(
             settings.ollama_timeout_seconds,
             max_output_tokens=settings.ollama_max_output_tokens,
             think=settings.ollama_think,
+            metrics=app.state.ai_metrics,
         )
+    app.state.ai_availability = AvailabilityMonitor(ai_client.is_available)
     app.state.recommendation_service = RecommendationService(ai_client, settings.prompt_max_length)
 
     register_exception_handlers(app)

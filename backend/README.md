@@ -66,6 +66,23 @@ TOKEN="e30.$(printf '{"sub":"alice"}' | base64 | tr '+/' '-_' | tr -d '=').x"
 curl localhost:8000/api/v1/items -H "Authorization: Bearer $TOKEN"
 ```
 
+## Health and metrics
+
+`GET /api/v1/health` needs no token and always answers `200` while the backend is running,
+even if Ollama is down, because Docker and Cloud Run use it as health probe.
+
+| Field | Meaning |
+|---|---|
+| `uptimeSeconds` | Seconds since the backend started |
+| `ai.enabled` | `false` if the AI is turned off with `AI_DISABLED=true`. The frontend shows the AI card only if this is `true` |
+| `ai.available` | Ollama is reachable and has the model `OLLAMA_MODEL`. Checked at most every 10 s without running the model; `null` if there is no result yet, `false` without a check if the AI is disabled |
+| `ai.latencyMs` | Duration of the last AI call and average of the last 100, including timeouts but not calls that Ollama refused or answered with an HTTP error |
+| `ai.tokens` | Prompt, output and total tokens of all AI calls since the backend started |
+| `ai.errorRate` | Share of the last 100 AI calls that failed (0 to 1) |
+
+Latency and error rate are `null` until the first AI call. The metrics are kept in memory
+and reset when the backend restarts.
+
 ## Authentication
 
 With `AUTH_DISABLED=false` (the default) every endpoint except `/health` needs the
@@ -110,6 +127,42 @@ The API tests use an in-memory repository. The Firestore integration tests in
 `tests/test_firestore_repository.py` only run when `FIRESTORE_EMULATOR_HOST` points to a
 running Firestore emulator; otherwise they are skipped.
 
+## Evaluating a test suite
+
+[`evaluation/evaluate_suite.py`](evaluation/evaluate_suite.py) measures the unit tests
+that are currently in `tests/`, to compare test suites with each other:
+
+```bash
+uv run python evaluation/evaluate_suite.py --label A                  # about 3 min on 16 cores
+uv run python evaluation/evaluate_suite.py --label A --skip-mutation  # only the fast metrics
+```
+
+To measure another suite, replace the content of `tests/` and use another label. The full
+run saves `evaluation/results/suite-<label>.json`. Needs Linux or macOS (the dev container
+works).
+
+| Metric | Definition |
+|---|---|
+| Number of tests | Test cases collected by pytest, every parameter set counts |
+| Failed tests | `failed` (test failed) and `errors` (setup or teardown failed). Test modules that can't be imported are counted separately, their tests are unknown |
+| Line / branch coverage | Measured separately; the total of `pytest --cov` mixes both |
+| Mutation score | (killed + timeout) / all mutants. Mutants in code that no test reaches count as not detected |
+
+The mutation score comes from [mutmut](https://mutmut.readthedocs.io): it makes small
+changes to the source code (mutants) and checks whether a test fails.
+
+- Compare only results with the same `src_hash`, i.e. measured on the same source code.
+- `repository.py` is excluded from coverage and mutation, because it needs the Firestore
+  emulator. Its tests are always skipped here.
+- mutmut only works if all tests pass, so failed tests are left out of the mutation run.
+- mutmut doesn't mutate code outside of functions (e.g. constants) and functions with a
+  decorator, such as the endpoints in `routers/`.
+- `--keep-workdir` keeps the temporary copy. Run `mutmut browse` in it (with this `.venv`)
+  to see which mutants survived.
+- 100 % is not reachable: some mutants don't change the behaviour. The ones that survive our
+  suite are listed and explained in
+  [`evaluation/surviving-mutants.md`](evaluation/surviving-mutants.md).
+
 ## Release
 On pushes to `develop`/`main` and on release tags (not on PRs) it is published to GHCR as
 `ghcr.io/codertobi/shopping-list-backend`, tagged with the branch name and `sha-<commit>`.
@@ -127,7 +180,8 @@ A release tag then triggers the **deployment** job to Cloud Run (service definit
 [`deploy/cloud-run.yaml`](deploy/cloud-run.yaml)). It waits for manual approval in the
 `production` environment. Since we run no Ollama in the cloud, it is a **dry run**: it
 checks the image, renders and validates the manifest (`deploy/validate_manifest.py`) and
-writes the commands it would run to the job summary. Setting the repository variable
+writes the commands it would run to the job summary. The repository variable
+`AI_DISABLED=true` deploys with the [AI kill switch](#ai-kill-switch) on. Setting the repository variable
 `DEPLOY_DRY_RUN=false` (plus the `GCP_*` variables and the secrets
 `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT`) would deploy for real.
 
@@ -169,6 +223,7 @@ full list with defaults. The most important ones:
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated frontend origins |
 | `ITEM_LIMIT` | `200` | Max items per user |
 | `RATE_LIMIT_GENERAL_PER_MINUTE` / `RATE_LIMIT_AI_PER_MINUTE` | `60` / `10` | Per-user rate limits |
+| `AI_DISABLED` | `false` | `true` = [kill switch](#ai-kill-switch), no AI recommendations |
 | `OLLAMA_URL` | `http://localhost:11434` | Base URL of the Ollama server |
 | `OLLAMA_MODEL` | `llama3.2` | Model used for recommendations |
 | `OLLAMA_TIMEOUT_SECONDS` | `30` | Server-side timeout per model call |
@@ -215,7 +270,8 @@ Expected errors are raised as `ApiError(ErrorCode.X)` anywhere in that chain.
 2. **Injection check** (`prompt_guard.py`, `PROMPT_REJECTED`): rule-based, English and
    German. Rejects instructions aimed at the model ("ignore the previous
    instructions", "you are now ..."), questions about its configuration, chat template
-   tokens, fake conversation turns, bidi/control characters and more than 10 lines.
+   tokens, fake conversation turns, bidi/control characters, invisible characters that
+   can carry hidden text (e.g. Unicode tag characters) and more than 10 lines.
    Text is normalized first (NFKC, zero-width characters removed), so look-alike or
    invisible characters can't hide a keyword. Only the rule name is logged.
 3. **Ollama call** (`ollama.py`): `POST /api/chat` with a fixed system prompt, the user
@@ -232,3 +288,14 @@ Expected errors are raised as `ApiError(ErrorCode.X)` anywhere in that chain.
 
 Each model call logs the model and its token usage, for example
 `Ollama call: model=llama3.2 prompt_tokens=212 output_tokens=58 total_tokens=270 duration_ms=1843`.
+
+### AI kill switch
+
+`AI_DISABLED=true` turns the recommendations off. Restart the backend after changing it
+(with Compose: `docker compose up -d backend`). Then:
+
+- `POST /recommendations` answers `503 AI_DISABLED`, after authentication and rate limiting.
+- Ollama is never contacted, not even for the availability check.
+- `GET /health` reports `ai.enabled: false`, so the frontend hides the AI card and the
+  dashboard shows "Disabled" without an alarm.
+- The item endpoints don't change. Items that came from AI recommendations stay as they are.

@@ -11,12 +11,17 @@
 	import { api } from '#lib/services.ts';
 	import { RecommendationsStore } from '#lib/stores/recommendations.svelte.ts';
 	import { ShoppingListStore } from '#lib/stores/shopping-list.svelte.ts';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
 
 	// Created per page instance, so nothing is left over after a sign-out.
 	const list = new ShoppingListStore(api.items);
 	const recommendations = new RecommendationsStore(api.recommendations, (names) =>
 		list.addMany(names, 'ai_recommendation')
 	);
+
+	const showAi = $derived(data.aiEnabled && !recommendations.disabled);
 
 	onMount(() => {
 		void list.load();
@@ -28,7 +33,7 @@
 	<title>My shopping list · AI Shopping List</title>
 </svelte:head>
 
-<div class="grid items-start gap-6 lg:grid-cols-2">
+<div class={['grid items-start gap-6', showAi ? 'lg:grid-cols-2' : 'mx-auto max-w-2xl']}>
 	<section aria-labelledby="list-heading" class="space-y-4 card">
 		<div class="flex items-baseline justify-between gap-2">
 			<h1 id="list-heading" class="text-lg font-semibold">My shopping list</h1>
@@ -59,7 +64,7 @@
 			<p
 				class="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500"
 			>
-				Your list is empty. Add an item above or ask the AI for ideas.
+				Your list is empty. Add an item above{showAi ? ' or ask the AI for ideas' : ''}.
 			</p>
 		{:else}
 			<ItemList
@@ -70,37 +75,39 @@
 		{/if}
 	</section>
 
-	<section aria-labelledby="ai-heading" class="space-y-4 card">
-		<div class="space-y-1">
-			<h2 id="ai-heading" class="flex items-center gap-2 text-lg font-semibold">
-				<Icon name="sparkles" class="size-5 text-ai-600" />
-				Ask the AI
-			</h2>
-			<p class="text-sm text-slate-600">
-				Describe a dish or meal and get suggestions for your shopping list. You decide which ones to
-				add.
-			</p>
-		</div>
+	{#if showAi}
+		<section aria-labelledby="ai-heading" class="space-y-4 card">
+			<div class="space-y-1">
+				<h2 id="ai-heading" class="flex items-center gap-2 text-lg font-semibold">
+					<Icon name="sparkles" class="size-5 text-ai-600" />
+					Ask the AI
+				</h2>
+				<p class="text-sm text-slate-600">
+					Describe a dish or meal and get suggestions for your shopping list. You decide which ones
+					to add.
+				</p>
+			</div>
 
-		<PromptForm
-			loading={recommendations.state === 'loading'}
-			onSubmit={(prompt) => recommendations.request(prompt)}
-			onCancel={() => recommendations.cancel()}
-		/>
+			<PromptForm
+				loading={recommendations.state === 'loading'}
+				onSubmit={(prompt) => recommendations.request(prompt)}
+				onCancel={() => recommendations.cancel()}
+			/>
 
-		<div aria-live="polite" class="space-y-4">
-			{#if recommendations.requestError}
-				<ErrorAlert
-					error={recommendations.requestError}
-					onDismiss={() => recommendations.dismissRequestError()}
-				/>
-			{/if}
+			<div aria-live="polite" class="space-y-4">
+				{#if recommendations.requestError}
+					<ErrorAlert
+						error={recommendations.requestError}
+						onDismiss={() => recommendations.dismissRequestError()}
+					/>
+				{/if}
 
-			{#if recommendations.state === 'ready'}
-				<SuggestionPanel store={recommendations} />
-			{:else}
-				<AiDisclaimer />
-			{/if}
-		</div>
-	</section>
+				{#if recommendations.state === 'ready'}
+					<SuggestionPanel store={recommendations} />
+				{:else}
+					<AiDisclaimer />
+				{/if}
+			</div>
+		</section>
+	{/if}
 </div>

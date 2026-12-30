@@ -45,6 +45,11 @@ class TestStructure:
         output = 'Sure! Here you go:\n```json\n{"items": [{"name": "Rice"}]}\n```'
         assert names(output) == ["Rice"]
 
+    @pytest.mark.parametrize("before", ["", "Here: "])
+    @pytest.mark.parametrize("after", ["", ".", " Enjoy!"])
+    def test_text_around_the_json_is_tolerated(self, before, after):
+        assert names(f"{before}{items_json('Rice')}{after}") == ["Rice"]
+
     @pytest.mark.parametrize(
         "output",
         [
@@ -71,6 +76,11 @@ class TestStructure:
         with pytest.raises(ApiError) as exc_info:
             parse_recommendations(output)
         assert exc_info.value.code is ErrorCode.AI_INVALID_RESPONSE
+
+    def test_longest_allowed_output(self):
+        output = items_json("Rice").ljust(MAX_MODEL_OUTPUT_CHARS)
+        assert len(output) == MAX_MODEL_OUTPUT_CHARS
+        assert names(output) == ["Rice"]
 
     def test_count_is_capped(self):
         output = items_json(*[f"Item {i}" for i in range(MAX_RECOMMENDATIONS * 3)])
@@ -99,6 +109,7 @@ class TestNameNormalization:
             ("* Garlic", "Garlic"),
             ("3. Carrots", "Carrots"),
             ("Butter.", "Butter"),
+            ("XXL eggs", "XXL eggs"),
             ("Crème fraîche", "Crème fraîche"),
             ("Salt & pepper", "Salt & pepper"),
             ("Tomatoes (canned)", "Tomatoes (canned)"),

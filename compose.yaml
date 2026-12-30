@@ -66,6 +66,25 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Monitoring dashboard for admins. Has no login. Deliberately no depends_on: it must also
+  # start when the backend is broken.
+  dashboard:
+    build: ./dashboard
+    image: shopping-list-dashboard
+    restart: unless-stopped
+    environment:
+      # Only the dashboard's server calls the backend, so this is the Docker-internal name.
+      BACKEND_URL: http://backend:8000
+    ports:
+      - ${DASHBOARD_PORT:-3001}:3000
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
 secrets:
   # Firestore service account key. The backend runs as uid 10001, so the file must be
   # readable by it (e.g. chmod 644).

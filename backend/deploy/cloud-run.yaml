@@ -45,6 +45,9 @@ spec:
               value: (default)
             - name: CORS_ALLOWED_ORIGINS
               value: ${FRONTEND_ORIGIN}
+            # Kill switch, quoted because env values must be strings.
+            - name: AI_DISABLED
+              value: "${AI_DISABLED}"
             - name: OLLAMA_URL
               value: ${OLLAMA_URL}
             - name: OLLAMA_MODEL
